@@ -1,11 +1,12 @@
 {
-  "name": "agy-powertools",
-  "version": "2.20.9",
+  "name": "agy-cli-powertools",
+  "version": "0.1.0",
+  "description": "Antigravity CLI (agy) powertools built on WhiteBr1ck/agy-powertools: usage/token/cost stats, safe multi-account switching, and in-conversation context/cache hints.",
   "private": true,
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/WhiteBr1ck/agy-powertools.git"
+    "url": "https://github.com/silent-night-no-trace/agy-cli-powertools.git"
   },
   "type": "module",
   "bin": {
@@ -16,20 +17,6 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "install:local": "node scripts/install.mjs",
-    "preview:native": "node scripts/native-preview.mjs",
-    "build:calendar": "node scripts/build-calendar.mjs",
-    "build:office": "node scripts/build-office-vendor.mjs",
-    "uninstall:local": "node scripts/uninstall.mjs",
-    "build:release": "node scripts/build-release.mjs"
-  },
-  "dependencies": {
-    "react-day-picker": "10.0.2"
-  },
-  "devDependencies": {
-    "docx-preview": "^0.4.1",
-    "esbuild": "^0.28.2",
-    "jsdom": "^26.1.0",
-    "jszip": "^3.10.2"
+    "sync:upstream": "sh ./scripts/sync-upstream.sh"
   }
 }

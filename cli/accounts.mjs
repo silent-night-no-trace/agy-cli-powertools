@@ -1,13 +1,22 @@
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readAccountFile } from '../lib/account-file.mjs';
-import { sanitizeAccountNote } from '../lib/accounts.mjs';
 import { atomicWriteJson } from '../lib/atomic-fs.mjs';
 import { createCredentialVault } from '../lib/credential-vault.mjs';
 import { createStyler, formatRelativeTime, renderTable } from './format.mjs';
 import { resolveCliPaths } from './paths.mjs';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ACCOUNT_NOTE_MAX_LENGTH = 80;
+const ACCOUNT_NOTE_CONTROL_RE = /[\u0000-\u001f\u007f]/g;
+
+export function sanitizeAccountNote(raw) {
+  if (raw == null) return '';
+  if (typeof raw !== 'string') throw new Error('备注格式无效');
+  const stripped = raw.replace(ACCOUNT_NOTE_CONTROL_RE, ' ').replace(/\s+/g, ' ').trim();
+  if (!stripped) return '';
+  return Array.from(stripped).slice(0, ACCOUNT_NOTE_MAX_LENGTH).join('').trim();
+}
 
 function normalizeEmail(value) {
   return String(value || '').trim().toLowerCase();

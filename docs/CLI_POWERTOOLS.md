@@ -58,7 +58,6 @@
 ```bash
 git clone https://github.com/silent-night-no-trace/agy-cli-powertools.git
 cd agy-cli-powertools
-git checkout feat/agy-cli
 
 # 将 agy-pt 软链到 ~/.local/bin（与 agy 同目录）
 ln -sf "$(pwd)/bin/agy-pt.mjs" ~/.local/bin/agy-pt
@@ -113,13 +112,11 @@ agy-pt config defaultRange week
 
 ## 同步上游更新
 
-本仓库遵循“上游隔离”开发模式，`main` 分支保持与 `WhiteBr1ck/agy-powertools` 同步，CLI 改造集中在 `feat/agy-cli` 分支：
+本仓库仅保留上游 [WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools) 的 16 个纯后端核心模块（`lib/`）及对应测试，可通过内置脚本一键从 `upstream/main` 选择性同步核心文件并运行测试（零合并冲突）：
 
 ```bash
-git remote add upstream https://github.com/WhiteBr1ck/agy-powertools.git
-git fetch upstream
-git checkout main && git merge upstream/main && git push origin main
-git checkout feat/agy-cli && git rebase main
+npm run sync:upstream
+# 或直接执行：sh ./scripts/sync-upstream.sh
 ```
 
 ---
