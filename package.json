@@ -2,21 +2,47 @@
   "name": "agy-cli-powertools",
   "version": "0.1.0",
   "description": "Antigravity CLI (agy) powertools built on WhiteBr1ck/agy-powertools: usage/token/cost stats, safe multi-account switching, and in-conversation context/cache hints.",
-  "private": true,
   "license": "MIT",
+  "homepage": "https://github.com/silent-night-no-trace/agy-cli-powertools#readme",
+  "bugs": {
+    "url": "https://github.com/silent-night-no-trace/agy-cli-powertools/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/silent-night-no-trace/agy-cli-powertools.git"
   },
+  "keywords": [
+    "antigravity",
+    "agy",
+    "agy-cli",
+    "agy-powertools",
+    "cli",
+    "token-usage",
+    "multi-account"
+  ],
   "type": "module",
   "bin": {
     "agy-pt": "./bin/agy-pt.mjs"
+  },
+  "files": [
+    "bin/agy-pt.mjs",
+    "cli/*.mjs",
+    "lib/*.mjs",
+    "scripts/cli-context-hook.mjs",
+    "docs/CLI_POWERTOOLS.md",
+    "README.md",
+    "README_EN.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "engines": {
     "node": ">=22.13"
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
+    "prepublishOnly": "npm test",
     "sync:upstream": "sh ./scripts/sync-upstream.sh"
   }
 }

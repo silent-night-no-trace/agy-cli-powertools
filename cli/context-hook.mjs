@@ -234,6 +234,11 @@ export function defaultHookScriptPath() {
   return resolve(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'cli-context-hook.mjs');
 }
 
+export function isEphemeralNpxPath(scriptPath = '') {
+  const normalized = String(scriptPath || '').replace(/\\/g, '/').toLowerCase();
+  return normalized.includes('/_npx/') || normalized.includes('/npm-cache/_npx/');
+}
+
 function quoteCommandArg(value) {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }
@@ -297,11 +302,15 @@ export function enableContextHook({
     ]
   };
   atomicWriteJson(paths.globalHooksPath, hooks);
+  const ephemeralWarning = isEphemeralNpxPath(scriptPath)
+    ? '检测到当前通过临时 npx 缓存运行，缓存清理后 Hook 可能失效；建议先执行 `npm i -g agy-cli-powertools` 后再运行 `agy-pt hook enable`。'
+    : '';
   return {
     ok: true,
     hooksPath: paths.globalHooksPath,
     command,
-    config: nextSettings.contextHook
+    config: nextSettings.contextHook,
+    ...(ephemeralWarning ? { ephemeralWarning } : {})
   };
 }
 

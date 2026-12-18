@@ -16,7 +16,8 @@ import {
   evaluateContextHook,
   getContextHookStatus,
   inferDataDirFromPayload,
-  isCliProductDir
+  isCliProductDir,
+  isEphemeralNpxPath
 } from '../cli/context-hook.mjs';
 import { formatTokens, renderProgressBar } from '../cli/format.mjs';
 import { parseArgs, runCli } from '../cli/index.mjs';
@@ -234,6 +235,15 @@ test('Context hook registration preserves existing global hooks and builds stric
   assert.equal(status.registered, true);
   assert.equal(status.hookEnabled, true);
   assert.equal(status.settingsEnabled, true);
+
+  assert.equal(isEphemeralNpxPath('/Users/u/.npm/_npx/1234/node_modules/agy-cli-powertools/scripts/cli-context-hook.mjs'), true);
+  assert.equal(isEphemeralNpxPath('/usr/local/lib/node_modules/agy-cli-powertools/scripts/cli-context-hook.mjs'), false);
+  const npxRes = enableContextHook({
+    paths,
+    nodePath: '/usr/local/bin/node',
+    scriptPath: '/Users/u/.npm/_npx/abc/node_modules/agy-cli-powertools/scripts/cli-context-hook.mjs'
+  });
+  assert.match(npxRes.ephemeralWarning, /npm i -g/);
 
   disableContextHook({ paths });
   const afterDisable = getContextHookStatus({ paths });

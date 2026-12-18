@@ -53,14 +53,21 @@
 - 已安装并登录过 `agy` CLI
 - Node.js `>= 22.13`
 
-### 安装与全局软链
+### 安装
 
 ```bash
-git clone https://github.com/silent-night-no-trace/agy-cli-powertools.git
-cd agy-cli-powertools
+# 方式一：从 npm 全局安装（推荐）
+npm i -g agy-cli-powertools
 
-# 将 agy-pt 软链到 ~/.local/bin（与 agy 同目录）
-ln -sf "$(pwd)/bin/agy-pt.mjs" ~/.local/bin/agy-pt
+# 方式二：免安装临时运行
+npx agy-cli-powertools stats --today
+
+# 方式三：直接从 GitHub 安装最新 main 分支
+npm i -g github:silent-night-no-trace/agy-cli-powertools
+
+# 开发者本地源码联调：
+# git clone https://github.com/silent-night-no-trace/agy-cli-powertools.git
+# cd agy-cli-powertools && npm link
 ```
 
 ### 常用命令

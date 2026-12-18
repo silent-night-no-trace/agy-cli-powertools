@@ -40,12 +40,17 @@
 ### Installation
 
 ```bash
-git clone https://github.com/silent-night-no-trace/agy-cli-powertools.git
-cd agy-cli-powertools
+# Option 1: Install globally from npm (recommended; macOS / Linux / Windows)
+npm i -g agy-cli-powertools
 
-# Symlink agy-pt alongside agy in ~/.local/bin
-ln -sf "$(pwd)/bin/agy-pt.mjs" ~/.local/bin/agy-pt
+# Option 2: Run without installing (great for trying stats / session)
+npx agy-cli-powertools stats --today
+
+# Option 3: Install latest main directly from GitHub
+npm i -g github:silent-night-no-trace/agy-cli-powertools
 ```
+
+> Note: If you plan to enable the persistent in-conversation hook (`agy-pt hook enable`), install globally (Option 1 or 3) so the hook script path remains stable across `npx` cache cleanups.
 
 ### Usage Examples
 

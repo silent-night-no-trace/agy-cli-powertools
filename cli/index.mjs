@@ -290,6 +290,9 @@ export async function runCli(argv = process.argv.slice(2), {
         } else {
           stdout(s.green(`✓ 已启用对话内上下文/缓存提示 Hook (mode=${result.config.mode}, warn=${result.config.warnPercent}%, critical=${result.config.criticalPercent}%)`));
           stdout(`  写入位置: ${result.hooksPath}`);
+          if (result.ephemeralWarning) {
+            stdout(s.yellow(`  注意: ${result.ephemeralWarning}`));
+          }
           stdout(s.dim('  提示: 新开或继续 agy 会话即可生效（不消耗模型上下文 Token）。'));
         }
         return 0;

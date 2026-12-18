@@ -43,12 +43,17 @@
 ### 安装
 
 ```bash
-git clone https://github.com/silent-night-no-trace/agy-cli-powertools.git
-cd agy-cli-powertools
+# 方式一：从 npm 全局安装（推荐，跨 macOS / Linux / Windows）
+npm i -g agy-cli-powertools
 
-# 软链到 ~/.local/bin（与 agy 同目录）
-ln -sf "$(pwd)/bin/agy-pt.mjs" ~/.local/bin/agy-pt
+# 方式二：免安装临时试用（适合先体验 stats / session）
+npx agy-cli-powertools stats --today
+
+# 方式三：直接从 GitHub 安装最新主分支
+npm i -g github:silent-night-no-trace/agy-cli-powertools
 ```
+
+> 提示：如需启用常驻的对话内 Hook（`agy-pt hook enable`），建议使用方式一或方式三全局安装，避免临时 `npx` 缓存被清理导致路径失效。
 
 ### 常用命令
 
