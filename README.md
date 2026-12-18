@@ -1,3 +1,16 @@
+> [!IMPORTANT]
+> **Agy CLI Powertools（`agy-cli-powertools`）分支说明**
+>
+> 本仓库基于开源项目 **[WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools)**（MIT License）二次开发，在完整保留原版 Antigravity 桌面客户端插件功能的基础上，新增面向 **`agy` CLI** 的独立增强层（`agy-pt` 命令与官方 Hook）：
+> - **用量 / Token / 费用统计**：`agy-pt stats` 支持按日/周/月/全量统计 CLI Token（Input / Cache / Output / Thinking）、缓存命中率、估算费用、缓存节省及模型/项目分布。
+> - **单会话上下文拆解**：`agy-pt session` 实时查看上下文窗口占用、分类构成、缓存回落与逐条请求明细。
+> - **多账号安全切号**：`agy-pt account` 复用系统钥匙串凭据隔离库，与桌面端共享槽位，切号时自动备份当前号并安全协调 `agy server` 启停以防串号。
+> - **对话内上下文 / 缓存提示**：`agy-pt hook enable` 基于官方 `hooks.json`（`metadata.user_markdown`）在对话流中实时展示上下文占比、缓存命中与本轮费用，**不消耗模型上下文 Token**。
+>
+> 完整安装与命令文档请查看 **[docs/CLI_POWERTOOLS.md](docs/CLI_POWERTOOLS.md)**。以下保留上游原项目完整说明。
+
+---
+
 <div align="center">
   <img src="assets/logo.svg" width="72" height="72" alt="Agy Powertools Logo" />
   <h1>Agy Powertools</h1>

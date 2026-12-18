@@ -1,3 +1,16 @@
+> [!IMPORTANT]
+> **About `agy-cli-powertools` (`agy-pt`)**
+>
+> This repository is developed based on **[WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools)** (MIT License). While preserving all original Antigravity desktop plugin features, it adds a dedicated **`agy` CLI** enhancement layer (`agy-pt` CLI & native `hooks.json` integration):
+> - **Usage, Token & Cost Analytics (`agy-pt stats`)**: Aggregate CLI requests, Input / Cache / Output / Thinking tokens, cache hit rate, estimated cost, cache savings, and model/project breakdowns.
+> - **Session Context Inspection (`agy-pt session`)**: View context window usage, category breakdown, cache-drop anomalies, and per-request telemetry.
+> - **Safe Multi-Account Switching (`agy-pt account`)**: Reuses the OS keychain credential vault (shared with desktop Powertools), auto-backing up the active slot and coordinating `agy server` stop/start safely before swapping credentials.
+> - **In-Conversation Context & Cache Hints (`agy-pt hook enable`)**: Uses native `hooks.json` (`metadata.user_markdown` with empty `systemMessage`) to render live context usage, cache hit rate, and turn cost inline with **zero model context overhead**.
+>
+> See **[docs/CLI_POWERTOOLS.md](docs/CLI_POWERTOOLS.md)** for full CLI usage and configuration details. The original upstream README is preserved below.
+
+---
+
 <div align="center">
   <img src="assets/logo.svg" width="72" height="72" alt="Agy Powertools Logo" />
   <h1>Agy Powertools</h1>
