@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   createCliAccountsManager,
   parseAgyLoginStatus,
@@ -109,13 +109,14 @@ test('CLI settings store inherits desktop currency and persists local updates', 
 
   // Inside `agy` CLI subshells, ANTIGRAVITY_APP_DATA_DIR is set to ~/.gemini/antigravity-cli.
   // resolveCliPaths must keep appDataDir distinct from cliDataDir so source='cli' works.
+  const fakeHome = resolve(paths.home, 'fake-home');
   const cliEnvPaths = resolveCliPaths({
-    home: '/tmp/fake-home',
-    env: { ANTIGRAVITY_APP_DATA_DIR: '/tmp/fake-home/.gemini/antigravity-cli' }
+    home: fakeHome,
+    env: { ANTIGRAVITY_APP_DATA_DIR: join(fakeHome, '.gemini', 'antigravity-cli') }
   });
-  assert.equal(cliEnvPaths.cliDataDir, '/tmp/fake-home/.gemini/antigravity-cli');
-  assert.equal(cliEnvPaths.appDataDir, '/tmp/fake-home/.gemini/antigravity');
-  assert.equal(cliEnvPaths.pluginDataDir, '/tmp/fake-home/.gemini/antigravity/plugin_data/agy-powertools');
+  assert.equal(cliEnvPaths.cliDataDir, join(fakeHome, '.gemini', 'antigravity-cli'));
+  assert.equal(cliEnvPaths.appDataDir, join(fakeHome, '.gemini', 'antigravity'));
+  assert.equal(cliEnvPaths.pluginDataDir, join(fakeHome, '.gemini', 'antigravity', 'plugin_data', 'agy-powertools'));
 
   store.update({ currency: 'USD', contextHook: { enabled: true, mode: 'alert', warnPercent: 75 } });
   const reloaded = store.get();
