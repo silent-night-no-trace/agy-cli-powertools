@@ -1,6 +1,6 @@
 {
   "name": "agy-cli-powertools",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Antigravity CLI (agy) powertools built on WhiteBr1ck/agy-powertools: usage/token/cost stats, safe multi-account switching, and in-conversation context/cache hints.",
   "license": "MIT",
   "homepage": "https://github.com/silent-night-no-trace/agy-cli-powertools#readme",
