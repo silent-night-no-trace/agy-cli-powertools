@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-475569" height="20" alt="Platform" />
 </p>
 
-<p><a href="README.md">简体中文</a> | <strong>English</strong> | <a href="docs/CLI_POWERTOOLS.md">Detailed Guide (ZH)</a></p>
+<p><a href="README.md">简体中文</a> | <strong>English</strong> | <a href="docs/CLI_POWERTOOLS.md">Detailed Guide (ZH)</a> | <a href="docs/MAINTAINING.md">Maintaining &amp; Releasing (ZH)</a></p>
 
 **Lightweight enhancement toolkit for Antigravity CLI (`agy`)** — zero third-party dependencies, providing usage/token/cost analytics, session context inspection, safe multi-account switching, and inline in-conversation context/cache hints.
 

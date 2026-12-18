@@ -126,6 +126,8 @@ npm run sync:upstream
 # 或直接执行：sh ./scripts/sync-upstream.sh
 ```
 
+更完整的日常发布（OIDC 无密钥发包）与上游同步维护流程，请参见 **[docs/MAINTAINING.md](MAINTAINING.md)**。
+
 ---
 
 ## 致谢与许可

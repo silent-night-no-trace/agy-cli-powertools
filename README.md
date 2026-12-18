@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-475569" height="20" alt="Platform" />
 </p>
 
-<p><strong>简体中文</strong> | <a href="README_EN.md">English</a> | <a href="docs/CLI_POWERTOOLS.md">详细使用手册</a></p>
+<p><strong>简体中文</strong> | <a href="README_EN.md">English</a> | <a href="docs/CLI_POWERTOOLS.md">详细使用手册</a> | <a href="docs/MAINTAINING.md">维护与发版指南</a></p>
 
 **面向 Antigravity CLI（`agy`）的轻量化增强工具集** — 零第三方依赖，提供用量/Token/费用统计、单会话上下文分析、多账号安全切号与对话内上下文/缓存实时提示。
 
