@@ -8,6 +8,7 @@ import {
 } from './context-hook.mjs';
 import { createStyler } from './format.mjs';
 import { createCliSettingsStore, resolveCliPaths } from './paths.mjs';
+import { getAgyPluginStatus, installAgyPlugin, uninstallAgyPlugin } from './plugin.mjs';
 import {
   collectSessionReport,
   collectStatsReport,
@@ -57,7 +58,8 @@ export function parseArgs(argv = []) {
 function isBooleanFlag(key) {
   return new Set([
     'help', 'version', 'json', 'today', 'yesterday', '24h', 'week', '7d', '30d', 'month', 'all',
-    'by-project', 'requests', 'list', 'quota', 'force', 'no-restart', 'no-cost', 'remove', 'color', 'no-color'
+    'by-project', 'requests', 'list', 'quota', 'force', 'no-restart', 'no-cost', 'no-mcp', 'no-auto-hint',
+    'remove', 'color', 'no-color'
   ]).has(key);
 }
 
@@ -102,6 +104,11 @@ export function renderHelp() {
     '    alias <target> <alias>        设置账号别名',
     '    note <target> <note>          设置账号备注',
     '    remove <target>               从槽位中移除账号并清理对应钥匙串槽位',
+    '',
+    '  plugin <subcommand>             安装/管理 agy 窗口内集成插件（:pt 零 Token 快捷指令 + 自动提示 + MCP/Skill）',
+    '    install [--mode summary|alert] [--warn 70] [--critical 85] [--no-mcp] [--no-auto-hint]',
+    '    status                        查看插件安装状态',
+    '    uninstall                     卸载插件目录（保留所有个人配置与账号数据）',
     '',
     '  hook <subcommand>               管理对话内上下文 / 缓存提示 Hook (~/.gemini/config/hooks.json)',
     '    status                        查看 Hook 注册与配置状态',
@@ -258,6 +265,61 @@ export async function runCli(argv = process.argv.slice(2), {
       }
 
       throw new Error(`未知 account 子命令 "${sub}"，可选：status, list, save, switch, add, alias, note, remove`);
+    }
+
+    if (cmd === 'plugin') {
+      const sub = positionals[1] || 'status';
+
+      if (sub === 'status') {
+        const status = getAgyPluginStatus({ paths });
+        if (flags.json) {
+          stdout(JSON.stringify(status, null, 2));
+        } else {
+          stdout(s.bold('Agy CLI 插件集成状态'));
+          stdout(`  安装状态: ${status.installed ? s.green(`已安装 (v${status.version})`) : s.dim('未安装（运行 agy-pt plugin install 一键启用）')}`);
+          stdout(`  插件目录: ${status.pluginDir}`);
+          if (status.installed) {
+            stdout(`  集成组件: Hooks=${status.hasHooks ? '✓' : '-'} · MCP=${status.hasMcp ? '✓' : '-'} · Skill=${status.hasSkill ? '✓' : '-'}`);
+          }
+          stdout(`  自动提示: ${status.autoHint.enabled ? s.green(`开启 (${status.autoHint.mode}, warn=${status.autoHint.warnPercent}%, critical=${status.autoHint.criticalPercent}%)`) : s.dim('关闭（:pt 快捷命令仍可用）')}`);
+        }
+        return 0;
+      }
+
+      if (sub === 'install') {
+        const result = installAgyPlugin({
+          paths,
+          enableAutoHint: !flags['no-auto-hint'],
+          enableMcp: !flags['no-mcp'],
+          mode: typeof flags.mode === 'string' ? flags.mode : undefined,
+          warnPercent: flags.warn != null ? Number(flags.warn) : undefined,
+          criticalPercent: flags.critical != null ? Number(flags.critical) : undefined
+        });
+        if (flags.json) {
+          stdout(JSON.stringify(result, null, 2));
+        } else {
+          stdout(s.green(`✓ 已将 Agy CLI Powertools v${result.version} 集成到 agy 插件目录`));
+          stdout(`  插件目录: ${result.pluginDir}`);
+          stdout(`  已启用能力:`);
+          stdout(`    1. 窗口内零 Token 快捷命令: 在 agy 对话框直接输入 :pt stats / :pt session / :pt account list`);
+          stdout(`    2. 每轮自动上下文/缓存提示: ${result.config.enabled ? `开启 (${result.config.mode})` : '关闭'}`);
+          stdout(`    3. 自然语言 MCP + Skill: ${result.mcpEnabled ? '已启用（可直接问“今天花了多少 Token”）' : '已跳过'}`);
+          if (result.ephemeralWarning) {
+            stdout(s.yellow(`  注意: ${result.ephemeralWarning}`));
+          }
+          stdout(s.dim('  提示: 重开 agy 会话后立即生效（不影响原有其他插件与桌面端 Powertools）。'));
+        }
+        return 0;
+      }
+
+      if (sub === 'uninstall' || sub === 'remove') {
+        const result = uninstallAgyPlugin({ paths });
+        if (flags.json) stdout(JSON.stringify(result, null, 2));
+        else stdout(result.removed ? s.green(`✓ 已卸载插件目录 ${result.pluginDir}`) : s.dim('插件尚未安装，无需卸载。'));
+        return 0;
+      }
+
+      throw new Error(`未知 plugin 子命令 "${sub}"，可选：install, status, uninstall`);
     }
 
     if (cmd === 'hook') {

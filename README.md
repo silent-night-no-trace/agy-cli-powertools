@@ -25,12 +25,14 @@
 - **多账号管理与安全切号（`agy-pt account`）**
   - 复用系统凭据库（macOS 钥匙串 / Windows 凭据管理器 / Linux Secret Service），与桌面版 Powertools 共用 `accounts.json` 与凭据槽位。
   - 切号时自动备份当前登录账号、检查 `agy server` 活跃任务（默认拒绝强切防中断）、先停 `agy server` 防旧 language server 回写串号、写回目标凭据后再重启并二次校验。
-- **对话内上下文 / 缓存实时提示（`agy-pt hook`）**
-  - 基于 `agy` CLI 官方 `hooks.json` 机制（`PostInvocation` + `PreInvocation`），通过 `systemMessage: ""` + `metadata.user_markdown` 在对话流中行内渲染紧凑提示，**不消耗任何模型上下文 Token**：
+- **窗口内原生集成（`agy-pt plugin install`）**
+  - 一键注册为 `agy` 官方插件（`~/.gemini/config/plugins/agy-cli-powertools/`），**完全不用切出 `agy` 窗口**：
+  - **`:pt` 零 Token 快捷命令**：直接在 `agy` 输入框发送 `:pt stats`、`:pt session`、`:pt account list`、`:pt hook mode alert` 等，在调用大模型前由 `PreInvocation` Hook 毫秒级拦截并返回 Markdown 表格，**不调用模型、不花 Token**。
+  - **每轮自动上下文 / 缓存实时提示**：基于 `hooks.json` 的 `systemMessage: ""` + `metadata.user_markdown` 在对话流中行内渲染紧凑提示，**零模型上下文开销**：
     ```text
     📊 上下文 27.1% (138.9K/512.0K) · 缓存命中 97.8% (会话 93.3%) · 本轮 3.1K in / 135.8K cache / 336 out (~$0.03 · 累计 $2.10)
     ```
-  - 支持 `summary`（每轮摘要）与 `alert`（仅在上下文超阈值、掉缓存或路由切换时提醒）两种模式，按请求 ID 去重防刷屏，自动跳过桌面端会话。
+  - **自然语言查询（内置只读 MCP + Skill）**：直接在 `agy` 窗口里问“今天花了多少 Token？”、“当前上下文占用多少？”，Agent 自动调用本地 `pt_*` MCP 工具回答。
 
 ---
 
@@ -58,6 +60,16 @@ npm i -g github:silent-night-no-trace/agy-cli-powertools
 ### 常用命令
 
 ```bash
+# 0. 一键集成到 agy 窗口内（推荐！装完重开 agy 即可在窗口内直接用 :pt 命令 + 自动提示 + MCP）
+agy-pt plugin install
+
+# 之后直接在 agy 对话框里输入（零模型 Token 消耗）：
+#   :pt stats --today --by-project
+#   :pt session --requests
+#   :pt account list
+#   :pt hook mode alert
+
+# 也可以在外部终端随时执行：
 # 1. 用量、Token 与费用统计
 agy-pt stats --today --by-project
 agy-pt stats --week --currency CNY
@@ -73,12 +85,6 @@ agy-pt account save main --note "主力账号"
 agy-pt account add work --note "备用账号"
 agy-pt account list
 agy-pt account switch main
-
-# 4. 对话内上下文 / 缓存提示 Hook
-agy-pt hook test                                       # 预览实际渲染效果
-agy-pt hook enable --mode summary --warn 70 --critical 85
-agy-pt hook enable --mode alert --warn 75 --critical 88
-agy-pt hook disable
 ```
 
 更多参数、数据路径与配置说明请见 **[docs/CLI_POWERTOOLS.md](docs/CLI_POWERTOOLS.md)**。

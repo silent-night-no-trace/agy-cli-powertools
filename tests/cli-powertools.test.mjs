@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -20,9 +20,12 @@ import {
   isEphemeralNpxPath
 } from '../cli/context-hook.mjs';
 import { formatTokens, renderProgressBar } from '../cli/format.mjs';
+import { executeInChatCommand, parseInChatCommand } from '../cli/in-chat.mjs';
 import { parseArgs, runCli } from '../cli/index.mjs';
 import { createCliSettingsStore, resolveCliPaths } from '../cli/paths.mjs';
+import { getAgyPluginStatus, installAgyPlugin, uninstallAgyPlugin } from '../cli/plugin.mjs';
 import { attachPricing, resolveRangePreset } from '../cli/stats.mjs';
+import { handleMcpRequest } from '../scripts/cli-mcp-server.mjs';
 
 function makeTempPaths(t) {
   const root = mkdtempSync(join(tmpdir(), 'agy-pt-test-'));
@@ -302,4 +305,100 @@ test('runCli handles help, config, and hook status cleanly', async t => {
   assert.equal(code3, 0);
   assert.equal(JSON.parse(out.join('\n')).registered, false);
   assert.equal(err.length, 0);
+});
+
+test('In-chat :pt commands intercept PreInvocation with zero model tokens and Markdown output', t => {
+  const { paths } = makeTempPaths(t);
+  assert.equal(parseInChatCommand('hello world'), null);
+  assert.deepEqual(parseInChatCommand(':pt stats --week --currency CNY').argv, ['stats', '--week', '--currency', 'CNY']);
+  assert.deepEqual(parseInChatCommand(':pt account save main --note "Primary work"').argv, ['account', 'save', 'main', '--note', 'Primary work']);
+
+  const helpRes = executeInChatCommand(':pt help', { paths });
+  assert.equal(helpRes.handled, true);
+  assert.equal(helpRes.ok, true);
+  assert.match(helpRes.markdown, /:pt stats/);
+
+  // Works on PreInvocation even when auto-hint is disabled
+  const hookRes = evaluateContextHook({
+    conversationId: 'conv-inchat',
+    transcriptPath: join(paths.cliDataDir, 'brain', 'conv-inchat', '.system_generated', 'logs', 'transcript.jsonl'),
+    hookEventName: 'PreInvocation',
+    invocationNum: 0,
+    lastUserInput: ':pt hook status'
+  }, { paths });
+  assert.equal(hookRes.commandHandled, true);
+  assert.equal(hookRes.output.terminationBehavior, 'terminate');
+  assert.equal(hookRes.output.injectSteps.length, 1);
+  assert.equal(hookRes.output.injectSteps[0].systemMessage.systemMessage, '');
+  assert.match(hookRes.output.injectSteps[0].systemMessage.metadata.user_markdown, /自动上下文\/缓存提示/);
+
+  // Toggle auto-hint from inside chat
+  const toggleRes = executeInChatCommand(':pt hook mode alert', { paths });
+  assert.equal(toggleRes.ok, true);
+  assert.equal(createCliSettingsStore(paths).get().contextHook.mode, 'alert');
+  assert.equal(createCliSettingsStore(paths).get().contextHook.enabled, true);
+});
+
+test('Stdio MCP server handles initialize, tools/list, and tools/call cleanly', t => {
+  const { paths } = makeTempPaths(t);
+  const initResp = handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } }, { paths });
+  assert.equal(initResp.result.serverInfo.name, 'agy-cli-powertools');
+
+  const listResp = handleMcpRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, { paths });
+  const names = listResp.result.tools.map(tool => tool.name);
+  assert.deepEqual(names, ['pt_stats', 'pt_session', 'pt_account_status', 'pt_account_list']);
+
+  const vault = makeMockVault({ email: 'mcp@example.com', hash: '111122223333', refreshHash: '444455556666' });
+  const mgr = createCliAccountsManager({
+    paths,
+    vault,
+    isDesktopRunning: () => false,
+    runCommand: () => ({ status: 0, stdout: 'Status: inactive\n', stderr: '' })
+  });
+  mgr.saveCurrent({ alias: 'mcp-main' });
+
+  const callResp = handleMcpRequest({
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'tools/call',
+    params: { name: 'pt_account_list', arguments: {} }
+  }, { paths, accountsManager: mgr });
+  assert.equal(callResp.result.isError, false);
+  const payload = JSON.parse(callResp.result.content[0].text);
+  assert.equal(payload.accounts.length, 1);
+  assert.equal(payload.accounts[0].alias, 'mcp-main');
+});
+
+test('Plugin installer creates native agy plugin, deduplicates global hook, and uninstalls cleanly', t => {
+  const { paths } = makeTempPaths(t);
+  // Pre-seed global hook to ensure plugin install removes the duplicate entry.
+  enableContextHook({ paths, nodePath: '/usr/local/bin/node', scriptPath: '/tmp/hook.mjs' });
+  assert.equal(getContextHookStatus({ paths }).registered, true);
+
+  const installed = installAgyPlugin({
+    paths,
+    nodePath: '/usr/local/bin/node',
+    hookScriptPath: '/usr/local/lib/node_modules/agy-cli-powertools/scripts/cli-context-hook.mjs',
+    mcpScriptPath: '/usr/local/lib/node_modules/agy-cli-powertools/scripts/cli-mcp-server.mjs',
+    mode: 'alert',
+    warnPercent: 75
+  });
+  assert.equal(installed.ok, true);
+  assert.equal(existsSync(join(installed.pluginDir, 'plugin.json')), true);
+  assert.equal(existsSync(join(installed.pluginDir, 'hooks.json')), true);
+  assert.equal(existsSync(join(installed.pluginDir, 'mcp_config.json')), true);
+  assert.equal(existsSync(join(installed.pluginDir, 'skills', 'agy-pt', 'SKILL.md')), true);
+  // Duplicate global hook was cleaned up
+  assert.equal(getContextHookStatus({ paths }).registered, false);
+
+  const status = getAgyPluginStatus({ paths });
+  assert.equal(status.installed, true);
+  assert.equal(status.hasHooks, true);
+  assert.equal(status.hasMcp, true);
+  assert.equal(status.hasSkill, true);
+  assert.equal(status.autoHint.mode, 'alert');
+
+  const removed = uninstallAgyPlugin({ paths });
+  assert.equal(removed.removed, true);
+  assert.equal(getAgyPluginStatus({ paths }).installed, false);
 });

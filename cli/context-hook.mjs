@@ -6,6 +6,7 @@ import { annotateCacheAnomalies, annotateModelRoutingSwitches } from '../lib/das
 import { createExchangeRateStore, createPricingStore, estimateCost, formatCurrency } from '../lib/pricing.mjs';
 import { parseSessionData } from '../lib/session-parser.mjs';
 import { formatPercent, formatTokens } from './format.mjs';
+import { executeInChatCommand } from './in-chat.mjs';
 import { createCliSettingsStore, resolveCliPaths } from './paths.mjs';
 
 export const CONTEXT_HOOK_KEY = 'agy-cli-powertools-context';
@@ -123,8 +124,48 @@ export function evaluateContextHook(payload = {}, {
   paths = resolveCliPaths(),
   settingsOverride = null,
   allowNonCli = false,
-  persistState = true
+  persistState = true,
+  accountsManager = null
 } = {}) {
+  const dataDir = inferDataDirFromPayload(payload, paths.cliDataDir);
+  if (!allowNonCli && !isCliProductDir(dataDir)) {
+    return { output: {}, skipped: 'non-cli-session' };
+  }
+
+  // Handle explicit in-chat `:pt ...` commands before calling the model (0 model tokens).
+  if (
+    payload.hookEventName === 'PreInvocation' &&
+    (payload.invocationNum ?? 0) === 0 &&
+    typeof payload.lastUserInput === 'string' &&
+    payload.lastUserInput.trim()
+  ) {
+    const commandResult = executeInChatCommand(payload.lastUserInput, {
+      conversationId: String(payload.conversationId || '').trim(),
+      paths,
+      accountsManager
+    });
+    if (commandResult.handled) {
+      return {
+        output: {
+          injectSteps: [
+            {
+              systemMessage: {
+                systemMessage: '',
+                metadata: {
+                  user_markdown: commandResult.markdown
+                }
+              }
+            }
+          ],
+          terminationBehavior: 'terminate'
+        },
+        preview: commandResult.markdown,
+        commandHandled: true,
+        ok: commandResult.ok
+      };
+    }
+  }
+
   const settings = settingsOverride || createCliSettingsStore(paths).get();
   const hookCfg = settings.contextHook || {};
   if (!hookCfg.enabled && !settingsOverride) {
@@ -134,11 +175,6 @@ export function evaluateContextHook(payload = {}, {
   const conversationId = String(payload.conversationId || '').trim();
   if (!conversationId) {
     return { output: {}, skipped: 'missing-conversation-id' };
-  }
-
-  const dataDir = inferDataDirFromPayload(payload, paths.cliDataDir);
-  if (!allowNonCli && !isCliProductDir(dataDir)) {
-    return { output: {}, skipped: 'non-cli-session' };
   }
 
   const parsed = parseSessionData(conversationId, dataDir);

@@ -25,9 +25,11 @@
 - **Safe Multi-Account Switching (`agy-pt account`)**
   - Reuses the OS credential vault (macOS Keychain / Windows Credential Manager / Linux Secret Service) and shares `accounts.json` slots with desktop Powertools.
   - Safely backs up the active account, guards against active `agy server` turns, stops `agy server` before swapping keychain credentials (preventing stale language-server overwrite), restores the target slot, restarts `agy server`, and verifies login state.
-- **In-Conversation Context & Cache Hints (`agy-pt hook`)**
-  - Integrates with native `agy` CLI `hooks.json` (`PostInvocation` + `PreInvocation`) using empty `systemMessage` + `metadata.user_markdown` — **zero model context token overhead**.
-  - Supports `summary` (compact one-line status per completed request) and `alert` (notify only on context thresholds, cache drops, or routing switches), deduplicated per request and automatically skipping desktop sessions.
+- **Native In-Window `agy` Integration (`agy-pt plugin install`)**
+  - Registers a native plugin under `~/.gemini/config/plugins/agy-cli-powertools/` so you never have to leave the `agy` window:
+  - **Zero-Token `:pt` Shortcuts**: Type `:pt stats`, `:pt session`, `:pt account list`, or `:pt hook mode alert` directly in the `agy` input box. Intercepted on `PreInvocation` before the model is called, rendering Markdown tables inline in milliseconds with **zero model token cost**.
+  - **Automatic In-Conversation Context & Cache Hints**: Uses native `hooks.json` (`systemMessage: ""` + `metadata.user_markdown`) for live per-turn context usage, cache hit rate, and turn cost with zero context overhead.
+  - **Natural-Language Queries (Bundled Stdio MCP + Skill)**: Ask "how many tokens did I spend today?" inside `agy` and let the agent query local `pt_*` MCP tools directly.
 
 ---
 
@@ -55,27 +57,21 @@ npm i -g github:silent-night-no-trace/agy-cli-powertools
 ### Usage Examples
 
 ```bash
-# Usage, token & cost analytics
+# 0. One-command integration inside the agy window (recommended)
+agy-pt plugin install
+
+# Then type directly inside agy (zero model tokens):
+#   :pt stats --today --by-project
+#   :pt session --requests
+#   :pt account list
+#   :pt hook mode alert
+
+# Or run from any external terminal:
 agy-pt stats --today --by-project
-agy-pt stats --week --currency USD
-agy-pt stats --all --source all --by-project
-
-# Session context & per-request details
-agy-pt session --list
 agy-pt session --requests
-
-# Multi-account management & safe switching
 agy-pt account status
 agy-pt account save main --note "Primary"
-agy-pt account add work --note "Secondary"
-agy-pt account list
 agy-pt account switch main
-
-# In-conversation context & cache hint hook
-agy-pt hook test
-agy-pt hook enable --mode summary --warn 70 --critical 85
-agy-pt hook enable --mode alert --warn 75 --critical 88
-agy-pt hook disable
 ```
 
 ---
