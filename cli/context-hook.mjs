@@ -177,7 +177,12 @@ export function evaluateContextHook(payload = {}, {
     return { output: {}, skipped: 'missing-conversation-id' };
   }
 
-  const parsed = parseSessionData(conversationId, dataDir);
+  const parsed = parseSessionData(conversationId, {
+    appDataDir: dataDir,
+    includeSessions: false,
+    includeToolDetails: false,
+    strict: true
+  });
   if (!parsed) {
     return { output: {}, skipped: 'no-session-data' };
   }

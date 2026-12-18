@@ -16,6 +16,18 @@ export const DEFAULT_CLI_SETTINGS = Object.freeze({
     showCost: true,
     showCacheAnomaly: true,
     showRoutingSwitch: true
+  }),
+  statusLine: Object.freeze({
+    style: 'bar', // 'bar' | 'compact'
+    stackWithDefault: true,
+    barWidth: 10,
+    warnPercent: 70,
+    criticalPercent: 85,
+    showTodayCost: true,
+    showSessionTokens: true,
+    showCache: true,
+    showQuota: true,
+    showAccount: true
   })
 });
 
@@ -48,8 +60,10 @@ export function resolveCliPaths({ home = homedir(), env = process.env } = {}) {
     pluginDataDir,
     globalConfigDir,
     globalHooksPath: join(globalConfigDir, 'hooks.json'),
+    agyCliSettingsPath: join(cliDataDir, 'settings.json'),
     desktopSettingsPath: join(pluginDataDir, 'settings.json'),
     cliSettingsPath: join(pluginDataDir, 'cli-settings.json'),
+    statusLineCachePath: join(pluginDataDir, 'statusline-cache.json'),
     accountsPath: join(pluginDataDir, 'accounts.json')
   };
 }
@@ -87,6 +101,16 @@ export function normalizeCliSettings(raw = {}, desktopSettings = null) {
   const criticalPercent = Number.isFinite(Number(rawHook.criticalPercent))
     ? Math.max(warnPercent, Math.min(100, Number(rawHook.criticalPercent)))
     : Math.max(warnPercent, DEFAULT_CLI_SETTINGS.contextHook.criticalPercent);
+  const rawStatusLine = raw?.statusLine && typeof raw.statusLine === 'object' ? raw.statusLine : {};
+  const slWarnPercent = Number.isFinite(Number(rawStatusLine.warnPercent))
+    ? Math.max(10, Math.min(99, Number(rawStatusLine.warnPercent)))
+    : DEFAULT_CLI_SETTINGS.statusLine.warnPercent;
+  const slCriticalPercent = Number.isFinite(Number(rawStatusLine.criticalPercent))
+    ? Math.max(slWarnPercent, Math.min(100, Number(rawStatusLine.criticalPercent)))
+    : Math.max(slWarnPercent, DEFAULT_CLI_SETTINGS.statusLine.criticalPercent);
+  const slBarWidth = Number.isFinite(Number(rawStatusLine.barWidth))
+    ? Math.max(4, Math.min(24, Math.round(Number(rawStatusLine.barWidth))))
+    : DEFAULT_CLI_SETTINGS.statusLine.barWidth;
   return {
     currency,
     pricingMode,
@@ -100,6 +124,18 @@ export function normalizeCliSettings(raw = {}, desktopSettings = null) {
       showCost: rawHook.showCost !== false,
       showCacheAnomaly: rawHook.showCacheAnomaly !== false,
       showRoutingSwitch: rawHook.showRoutingSwitch !== false
+    },
+    statusLine: {
+      style: rawStatusLine.style === 'compact' ? 'compact' : 'bar',
+      stackWithDefault: rawStatusLine.stackWithDefault !== false,
+      barWidth: slBarWidth,
+      warnPercent: slWarnPercent,
+      criticalPercent: slCriticalPercent,
+      showTodayCost: rawStatusLine.showTodayCost !== false,
+      showSessionTokens: rawStatusLine.showSessionTokens !== false,
+      showCache: rawStatusLine.showCache !== false,
+      showQuota: rawStatusLine.showQuota !== false,
+      showAccount: rawStatusLine.showAccount !== false
     }
   };
 }
@@ -118,6 +154,10 @@ export function createCliSettingsStore(paths = resolveCliPaths()) {
       contextHook: {
         ...current.contextHook,
         ...(patch?.contextHook && typeof patch.contextHook === 'object' ? patch.contextHook : {})
+      },
+      statusLine: {
+        ...current.statusLine,
+        ...(patch?.statusLine && typeof patch.statusLine === 'object' ? patch.statusLine : {})
       }
     });
     atomicWriteJson(paths.cliSettingsPath, next);

@@ -30,6 +30,7 @@
     "lib/*.mjs",
     "scripts/cli-context-hook.mjs",
     "scripts/cli-mcp-server.mjs",
+    "scripts/cli-statusline.mjs",
     "docs/CLI_POWERTOOLS.md",
     "README.md",
     "README_EN.md",

@@ -9,9 +9,13 @@
 
 <p><a href="README.md">简体中文</a> | <strong>English</strong> | <a href="docs/CLI_POWERTOOLS.md">Detailed Guide (ZH)</a> | <a href="docs/MAINTAINING.md">Maintaining &amp; Releasing (ZH)</a></p>
 
-**Lightweight enhancement toolkit for Antigravity CLI (`agy`)** — zero third-party dependencies, providing usage/token/cost analytics, session context inspection, safe multi-account switching, and inline in-conversation context/cache hints.
+**Lightweight enhancement toolkit for Antigravity CLI (`agy`)** — zero third-party dependencies, providing a live graphical bottom `statusLine`, zero-token `:pt` in-window shortcuts, usage/token/cost analytics, session context inspection, and safe multi-account switching.
 
 > **Upstream Attribution**: This project is developed based on **[WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools)** (MIT License). While the upstream project targets the Antigravity Desktop (Electron) client, this repository strips out desktop UI, Sidecar, and multi-language frontend bundles, retaining only the core parsing, pricing, and OS credential vault modules (`lib/`) to focus purely on `agy` CLI.
+
+<p align="center">
+  <img src="docs/assets/statusline-preview.png" alt="Agy CLI Powertools In-Window Preview (Graphical Status Line &amp; Zero-Token :pt Commands)" width="100%" />
+</p>
 
 ---
 
@@ -26,8 +30,9 @@
   - Reuses the OS credential vault (macOS Keychain / Windows Credential Manager / Linux Secret Service) and shares `accounts.json` slots with desktop Powertools.
   - Safely backs up the active account, guards against active `agy server` turns, stops `agy server` before swapping keychain credentials (preventing stale language-server overwrite), restores the target slot, restarts `agy server`, and verifies login state.
 - **Native In-Window `agy` Integration (`agy-pt plugin install`)**
-  - Registers a native plugin under `~/.gemini/config/plugins/agy-cli-powertools/` so you never have to leave the `agy` window:
-  - **Zero-Token `:pt` Shortcuts**: Type `:pt stats`, `:pt session`, `:pt account list`, or `:pt hook mode alert` directly in the `agy` input box. Intercepted on `PreInvocation` before the model is called, rendering Markdown tables inline in milliseconds with **zero model token cost**.
+  - Registers both a native plugin (`~/.gemini/config/plugins/agy-cli-powertools/`) and a live graphical bottom `statusLine` so you never have to leave the `agy` window:
+  - **Graphical Bottom Status Bar (`agy-pt statusline`)**: Uses `agy`'s native `statusLine` hook (`~/.gemini/antigravity-cli/settings.json`, stacked below the built-in bar by default) to render a live ANSI-colored context progress bar (green `<70%`, yellow `≥70%`, red `≥85% /compact`), cumulative session total tokens (continues accumulating across `/resume`, resets to `0` on new sessions), cache hit rate, session & daily cost/savings, quota sparkline, and account alias directly underneath the prompt box—with width-adaptive truncation and lightweight disk caching (~60 ms warm refresh).
+  - **Zero-Token `:pt` Shortcuts**: Type `:pt stats`, `:pt session`, `:pt account list`, `:pt statusline compact|bar`, or `:pt hook mode alert` directly in the `agy` input box. Intercepted on `PreInvocation` before the model is called, rendering Markdown tables inline in milliseconds with **zero model token cost**.
   - **Automatic In-Conversation Context & Cache Hints**: Uses native `hooks.json` (`systemMessage: ""` + `metadata.user_markdown`) for live per-turn context usage, cache hit rate, and turn cost with zero context overhead.
   - **Natural-Language Queries (Bundled Stdio MCP + Skill)**: Ask "how many tokens did I spend today?" inside `agy` and let the agent query local `pt_*` MCP tools directly.
 
@@ -52,19 +57,27 @@ npx agy-cli-powertools stats --today
 npm i -g github:silent-night-no-trace/agy-cli-powertools
 ```
 
-> Note: If you plan to enable the persistent in-conversation hook (`agy-pt hook enable`), install globally (Option 1 or 3) so the hook script path remains stable across `npx` cache cleanups.
+> Note: If you plan to enable the persistent bottom `statusLine` or native plugin (`agy-pt plugin install`), install globally (Option 1 or 3) so script paths remain stable across `npx` cache cleanups.
 
 ### Usage Examples
 
 ```bash
-# 0. One-command integration inside the agy window (recommended)
+# 0. One-command integration inside the agy window (recommended: statusLine + :pt commands + hints + MCP)
 agy-pt plugin install
 
+# Run /statusline enable inside agy to refresh the bottom bar immediately; restart agy to activate all plugin hooks.
 # Then type directly inside agy (zero model tokens):
 #   :pt stats --today --by-project
 #   :pt session --requests
 #   :pt account list
+#   :pt statusline status|compact|bar|off
 #   :pt hook mode alert
+
+# Manage the graphical bottom statusLine independently:
+agy-pt statusline preview
+agy-pt statusline enable --stack
+agy-pt statusline enable --replace --compact
+agy-pt statusline disable
 
 # Or run from any external terminal:
 agy-pt stats --today --by-project

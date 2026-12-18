@@ -61,7 +61,7 @@ export function renderProgressBar(percent, width = 20) {
   return `[${'#'.repeat(filled)}${'-'.repeat(Math.max(0, width - filled))}]`;
 }
 
-function visibleLength(str) {
+export function visibleLength(str) {
   const plain = String(str ?? '').replace(/\x1b\[[0-9;]*m/g, '');
   let width = 0;
   for (const ch of plain) {

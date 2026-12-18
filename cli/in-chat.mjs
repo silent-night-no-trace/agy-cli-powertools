@@ -9,6 +9,7 @@ import {
 } from './format.mjs';
 import { createCliSettingsStore, resolveCliPaths } from './paths.mjs';
 import { collectSessionReport, collectStatsReport } from './stats.mjs';
+import { disableStatusLine, enableStatusLine, getStatusLineStatus } from './statusline.mjs';
 
 const PREFIX_RE = /^\s*(?::pt|\/pt)(?:\s+([\s\S]*))?$/i;
 
@@ -250,6 +251,7 @@ function renderInChatHelp() {
         ['`:pt account status` / `:pt account list`', '查看当前账号与已保存多账号槽位'],
         ['`:pt account save [别名]` / `:pt account switch <别名>`', '保存当前号或安全切换账号'],
         ['`:pt hook status` / `:pt hook mode summary|alert` / `:pt hook on|off`', '管理每轮自动上下文/缓存提示'],
+        ['`:pt statusline status` / `:pt statusline on|off|compact|bar`', '管理输入框底部图形化状态栏'],
         ['`:pt config [key] [value]`', '查看或修改默认币种 / 范围等配置']
       ]
     )
@@ -423,6 +425,35 @@ export function executeInChatCommand(rawInput, {
         return { handled: true, ok: true, markdown: `✅ 已切换自动提示模式为 \`${next.contextHook.mode}\`。` };
       }
       return { handled: true, ok: false, markdown: '⚠️ 用法：`:pt hook status|on|off|mode summary|mode alert`' };
+    }
+
+    if (cmd === 'statusline' || cmd === 'sl') {
+      const sub = String(positionals[1] || 'status').toLowerCase();
+      if (sub === 'status') {
+        const st = getStatusLineStatus({ paths });
+        return {
+          handled: true,
+          ok: true,
+          markdown: `📊 输入框底部图形化状态栏：**${st.enabled ? '开启' : '关闭'}** · style=\`${st.config.style}\` · stack=\`${st.stackWithDefault}\` · warn=${st.config.warnPercent}% · critical=${st.config.criticalPercent}%`
+        };
+      }
+      if (sub === 'on' || sub === 'enable') {
+        const res = enableStatusLine({ paths });
+        return {
+          handled: true,
+          ok: true,
+          markdown: `✅ 已开启输入框底部图形化状态栏（\`stack_with_default=${res.stackWithDefault}\`），执行 \`/statusline enable\` 或重开 \`agy\` 生效。`
+        };
+      }
+      if (sub === 'off' || sub === 'disable') {
+        disableStatusLine({ paths });
+        return { handled: true, ok: true, markdown: '✅ 已关闭输入框底部图形化状态栏。' };
+      }
+      if (sub === 'compact' || sub === 'bar') {
+        const res = enableStatusLine({ paths, style: sub });
+        return { handled: true, ok: true, markdown: `✅ 已切换底部状态栏样式为 \`${res.config.style}\`。` };
+      }
+      return { handled: true, ok: false, markdown: '⚠️ 用法：`:pt statusline status|on|off|compact|bar`' };
     }
 
     if (cmd === 'config') {

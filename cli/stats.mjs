@@ -195,7 +195,7 @@ export function formatStatsReport(report, { byProject = false, color } = {}) {
 }
 
 export function resolveCliConversation(idOrPrefix = '', { dataDir, limit = 50 } = {}) {
-  const recent = listRecentConversations(dataDir, limit);
+  const recent = listRecentConversations({ appDataDir: dataDir }).slice(0, limit);
   if (!idOrPrefix) {
     return { conversation: recent[0] || null, recent };
   }
@@ -229,7 +229,11 @@ export function collectSessionReport({
     return { found: false, dataDir, recent: [] };
   }
 
-  const parsed = parseSessionData(conversation.conversationId, dataDir);
+  const parsed = parseSessionData(conversation.conversationId, {
+    appDataDir: dataDir,
+    includeSessions: false,
+    strict: true
+  });
   if (!parsed) {
     return { found: false, dataDir, conversationId: conversation.conversationId, recent };
   }

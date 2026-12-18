@@ -10,6 +10,13 @@ import { createStyler } from './format.mjs';
 import { createCliSettingsStore, resolveCliPaths } from './paths.mjs';
 import { getAgyPluginStatus, installAgyPlugin, uninstallAgyPlugin } from './plugin.mjs';
 import {
+  buildPreviewPayload,
+  disableStatusLine,
+  enableStatusLine,
+  getStatusLineStatus,
+  renderStatusLine
+} from './statusline.mjs';
+import {
   collectSessionReport,
   collectStatsReport,
   formatSessionReport,
@@ -59,7 +66,8 @@ function isBooleanFlag(key) {
   return new Set([
     'help', 'version', 'json', 'today', 'yesterday', '24h', 'week', '7d', '30d', 'month', 'all',
     'by-project', 'requests', 'list', 'quota', 'force', 'no-restart', 'no-cost', 'no-mcp', 'no-auto-hint',
-    'remove', 'color', 'no-color'
+    'no-statusline', 'replace', 'stack', 'compact', 'bar', 'no-today', 'no-tokens', 'no-cache', 'no-quota', 'no-account',
+    'keep-statusline', 'remove', 'color', 'no-color'
   ]).has(key);
 }
 
@@ -105,10 +113,16 @@ export function renderHelp() {
     '    note <target> <note>          设置账号备注',
     '    remove <target>               从槽位中移除账号并清理对应钥匙串槽位',
     '',
-    '  plugin <subcommand>             安装/管理 agy 窗口内集成插件（:pt 零 Token 快捷指令 + 自动提示 + MCP/Skill）',
-    '    install [--mode summary|alert] [--warn 70] [--critical 85] [--no-mcp] [--no-auto-hint]',
-    '    status                        查看插件安装状态',
-    '    uninstall                     卸载插件目录（保留所有个人配置与账号数据）',
+    '  plugin <subcommand>             安装/管理 agy 窗口内集成（底部图形状态栏 + :pt 零 Token 指令 + 自动提示 + MCP/Skill）',
+    '    install [--mode summary|alert] [--warn 70] [--critical 85] [--no-statusline] [--replace] [--no-mcp] [--no-auto-hint]',
+    '    status                        查看插件与底部状态栏集成状态',
+    '    uninstall [--keep-statusline] 卸载插件目录（保留所有个人配置与账号数据）',
+    '',
+    '  statusline <subcommand>         管理 agy 输入框底部图形化状态栏 (~/.gemini/antigravity-cli/settings.json)',
+    '    enable [--stack|--replace] [--compact|--bar] [--warn 70] [--critical 85] [--no-today] [--no-quota] [--no-account]',
+    '    disable [--remove]            关闭（或移除）底部状态栏',
+    '    status                        查看底部状态栏配置状态',
+    '    preview [--width 120]         使用当前本地数据预览底部状态栏渲染效果',
     '',
     '  hook <subcommand>               管理对话内上下文 / 缓存提示 Hook (~/.gemini/config/hooks.json)',
     '    status                        查看 Hook 注册与配置状态',
@@ -279,9 +293,10 @@ export async function runCli(argv = process.argv.slice(2), {
           stdout(`  安装状态: ${status.installed ? s.green(`已安装 (v${status.version})`) : s.dim('未安装（运行 agy-pt plugin install 一键启用）')}`);
           stdout(`  插件目录: ${status.pluginDir}`);
           if (status.installed) {
-            stdout(`  集成组件: Hooks=${status.hasHooks ? '✓' : '-'} · MCP=${status.hasMcp ? '✓' : '-'} · Skill=${status.hasSkill ? '✓' : '-'}`);
+            stdout(`  集成组件: Hooks=${status.hasHooks ? '✓' : '-'} · MCP=${status.hasMcp ? '✓' : '-'} · Skill=${status.hasSkill ? '✓' : '-'} · StatusLine=${status.statusLine?.enabled ? '✓' : '-'}`);
           }
           stdout(`  自动提示: ${status.autoHint.enabled ? s.green(`开启 (${status.autoHint.mode}, warn=${status.autoHint.warnPercent}%, critical=${status.autoHint.criticalPercent}%)`) : s.dim('关闭（:pt 快捷命令仍可用）')}`);
+          stdout(`  底部状态栏: ${status.statusLine?.enabled ? s.green(`开启 (${status.statusLine.stackWithDefault ? '叠加在原生栏下方' : '替换原生栏'})`) : s.dim('未启用（运行 agy-pt statusline enable 开启）')}`);
         }
         return 0;
       }
@@ -291,6 +306,8 @@ export async function runCli(argv = process.argv.slice(2), {
           paths,
           enableAutoHint: !flags['no-auto-hint'],
           enableMcp: !flags['no-mcp'],
+          enableStatusLine: !flags['no-statusline'],
+          stackWithDefault: flags.replace ? false : (flags.stack ? true : undefined),
           mode: typeof flags.mode === 'string' ? flags.mode : undefined,
           warnPercent: flags.warn != null ? Number(flags.warn) : undefined,
           criticalPercent: flags.critical != null ? Number(flags.critical) : undefined
@@ -298,28 +315,100 @@ export async function runCli(argv = process.argv.slice(2), {
         if (flags.json) {
           stdout(JSON.stringify(result, null, 2));
         } else {
-          stdout(s.green(`✓ 已将 Agy CLI Powertools v${result.version} 集成到 agy 插件目录`));
+          stdout(s.green(`✓ 已将 Agy CLI Powertools v${result.version} 集成到 agy`));
           stdout(`  插件目录: ${result.pluginDir}`);
           stdout(`  已启用能力:`);
-          stdout(`    1. 窗口内零 Token 快捷命令: 在 agy 对话框直接输入 :pt stats / :pt session / :pt account list`);
-          stdout(`    2. 每轮自动上下文/缓存提示: ${result.config.enabled ? `开启 (${result.config.mode})` : '关闭'}`);
-          stdout(`    3. 自然语言 MCP + Skill: ${result.mcpEnabled ? '已启用（可直接问“今天花了多少 Token”）' : '已跳过'}`);
+          stdout(`    1. 输入框底部图形化状态栏: ${result.statusLineEnabled ? `开启 (${result.statusLine.stackWithDefault ? '叠加在原生栏下方' : '替换原生栏'})` : '已跳过'}`);
+          stdout(`    2. 窗口内零 Token 快捷命令: 在 agy 对话框直接输入 :pt stats / :pt session / :pt account list`);
+          stdout(`    3. 每轮自动上下文/缓存提示: ${result.config.enabled ? `开启 (${result.config.mode})` : '关闭'}`);
+          stdout(`    4. 自然语言 MCP + Skill: ${result.mcpEnabled ? '已启用（可直接问“今天花了多少 Token”）' : '已跳过'}`);
           if (result.ephemeralWarning) {
             stdout(s.yellow(`  注意: ${result.ephemeralWarning}`));
           }
-          stdout(s.dim('  提示: 重开 agy 会话后立即生效（不影响原有其他插件与桌面端 Powertools）。'));
+          stdout(s.dim('  提示: 在当前 agy 中运行 /statusline enable 可立即刷新底部状态栏；重开 agy 后全部插件能力生效。'));
         }
         return 0;
       }
 
       if (sub === 'uninstall' || sub === 'remove') {
-        const result = uninstallAgyPlugin({ paths });
+        const result = uninstallAgyPlugin({ paths, keepStatusLine: Boolean(flags['keep-statusline']) });
         if (flags.json) stdout(JSON.stringify(result, null, 2));
-        else stdout(result.removed ? s.green(`✓ 已卸载插件目录 ${result.pluginDir}`) : s.dim('插件尚未安装，无需卸载。'));
+        else {
+          const parts = [];
+          if (result.removed) parts.push(`插件目录 ${result.pluginDir}`);
+          if (result.statusLineRemoved) parts.push('底部状态栏配置');
+          stdout(parts.length ? s.green(`✓ 已移除 ${parts.join(' 与 ')}`) : s.dim('插件尚未安装，无需卸载。'));
+        }
         return 0;
       }
 
       throw new Error(`未知 plugin 子命令 "${sub}"，可选：install, status, uninstall`);
+    }
+
+    if (cmd === 'statusline' || cmd === 'sl') {
+      const sub = positionals[1] || 'status';
+
+      if (sub === 'status') {
+        const status = getStatusLineStatus({ paths });
+        if (flags.json) {
+          stdout(JSON.stringify(status, null, 2));
+        } else {
+          stdout(s.bold('Agy CLI 输入框底部图形化状态栏 (statusLine)'));
+          stdout(`  当前状态: ${status.enabled ? s.green(status.managedByUs ? '已启用 (agy-pt)' : '已启用 (自定义脚本)') : s.dim('未启用')}`);
+          stdout(`  显示模式: ${status.stackWithDefault ? '叠加在原生状态栏下方 (stack_with_default=true)' : '替换原生状态栏'}`);
+          stdout(`  样式选项: style=${status.config.style} · barWidth=${status.config.barWidth} · warn=${status.config.warnPercent}% · critical=${status.config.criticalPercent}%`);
+          stdout(`  配置文件: ${status.settingsPath}`);
+        }
+        return 0;
+      }
+
+      if (sub === 'enable' || sub === 'on') {
+        const result = enableStatusLine({
+          paths,
+          stackWithDefault: flags.replace ? false : (flags.stack ? true : undefined),
+          style: flags.compact ? 'compact' : (flags.bar ? 'bar' : undefined),
+          barWidth: flags['bar-width'] != null ? Number(flags['bar-width']) : undefined,
+          warnPercent: flags.warn != null ? Number(flags.warn) : undefined,
+          criticalPercent: flags.critical != null ? Number(flags.critical) : undefined,
+          showTodayCost: flags['no-today'] ? false : undefined,
+          showSessionTokens: flags['no-tokens'] ? false : undefined,
+          showCache: flags['no-cache'] ? false : undefined,
+          showQuota: flags['no-quota'] ? false : undefined,
+          showAccount: flags['no-account'] ? false : undefined
+        });
+        if (flags.json) {
+          stdout(JSON.stringify(result, null, 2));
+        } else {
+          stdout(s.green(`✓ 已启用 agy 输入框底部图形化状态栏 (${result.stackWithDefault ? '叠加在原生栏下方' : '替换原生栏'})`));
+          stdout(`  写入配置: ${result.settingsPath}`);
+          const sample = renderStatusLine(buildPreviewPayload({ paths, width: process.stdout?.columns || 120 }), {
+            paths,
+            color: color !== false
+          });
+          if (sample) stdout(`  渲染预览: ${sample}`);
+          if (result.ephemeralWarning) stdout(s.yellow(`  注意: ${result.ephemeralWarning}`));
+          stdout(s.dim('  提示: 重开 agy，或在当前 agy 输入框执行 /statusline enable 即可立即显示。'));
+        }
+        return 0;
+      }
+
+      if (sub === 'disable' || sub === 'off') {
+        const result = disableStatusLine({ paths, removeEntry: Boolean(flags.remove) });
+        if (flags.json) stdout(JSON.stringify(result, null, 2));
+        else stdout(result.changed ? s.green(`✓ 已${result.removed ? '移除' : '关闭'}底部图形化状态栏 (${result.settingsPath})`) : s.dim('底部状态栏尚未配置，无需关闭。'));
+        return 0;
+      }
+
+      if (sub === 'preview' || sub === 'test') {
+        const width = flags.width != null ? Number(flags.width) : (process.stdout?.columns || 120);
+        const payload = buildPreviewPayload({ paths, width });
+        const line = renderStatusLine(payload, { paths, color: color !== false });
+        if (flags.json) stdout(JSON.stringify({ payload, line }, null, 2));
+        else stdout(line);
+        return 0;
+      }
+
+      throw new Error(`未知 statusline 子命令 "${sub}"，可选：status, enable, disable, preview`);
     }
 
     if (cmd === 'hook') {
@@ -418,7 +507,9 @@ export async function runCli(argv = process.argv.slice(2), {
       }
       if (val === undefined) {
         const current = store.get();
-        const value = key.startsWith('contextHook.') ? current.contextHook[key.slice('contextHook.'.length)] : current[key];
+        const value = key.startsWith('contextHook.')
+          ? current.contextHook[key.slice('contextHook.'.length)]
+          : (key.startsWith('statusLine.') ? current.statusLine[key.slice('statusLine.'.length)] : current[key]);
         stdout(JSON.stringify(value));
         return 0;
       }
@@ -429,6 +520,10 @@ export async function runCli(argv = process.argv.slice(2), {
         const subKey = key.slice('contextHook.'.length);
         const parsedVal = val === 'true' ? true : val === 'false' ? false : (/^\d+$/.test(val) ? Number(val) : val);
         patch.contextHook = { [subKey]: parsedVal };
+      } else if (key.startsWith('statusLine.')) {
+        const subKey = key.slice('statusLine.'.length);
+        const parsedVal = val === 'true' ? true : val === 'false' ? false : (/^\d+$/.test(val) ? Number(val) : val);
+        patch.statusLine = { [subKey]: parsedVal };
       } else {
         throw new Error(`不支持的配置项 "${key}"`);
       }

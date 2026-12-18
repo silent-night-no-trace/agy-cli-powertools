@@ -19,12 +19,20 @@ import {
   isCliProductDir,
   isEphemeralNpxPath
 } from '../cli/context-hook.mjs';
-import { formatTokens, renderProgressBar } from '../cli/format.mjs';
+import { formatTokens, renderProgressBar, visibleLength } from '../cli/format.mjs';
 import { executeInChatCommand, parseInChatCommand } from '../cli/in-chat.mjs';
 import { parseArgs, runCli } from '../cli/index.mjs';
 import { createCliSettingsStore, resolveCliPaths } from '../cli/paths.mjs';
 import { getAgyPluginStatus, installAgyPlugin, uninstallAgyPlugin } from '../cli/plugin.mjs';
 import { attachPricing, resolveRangePreset } from '../cli/stats.mjs';
+import {
+  disableStatusLine,
+  enableStatusLine,
+  getStatusLineStatus,
+  renderGraphicalBar,
+  renderStatusLine,
+  selectPrimaryQuotaPool
+} from '../cli/statusline.mjs';
 import { handleMcpRequest } from '../scripts/cli-mcp-server.mjs';
 
 function makeTempPaths(t) {
@@ -396,9 +404,154 @@ test('Plugin installer creates native agy plugin, deduplicates global hook, and 
   assert.equal(status.hasHooks, true);
   assert.equal(status.hasMcp, true);
   assert.equal(status.hasSkill, true);
+  assert.equal(status.statusLine.enabled, true);
+  assert.equal(status.statusLine.managedByUs, true);
   assert.equal(status.autoHint.mode, 'alert');
 
   const removed = uninstallAgyPlugin({ paths });
   assert.equal(removed.removed, true);
+  assert.equal(removed.statusLineRemoved, true);
   assert.equal(getAgyPluginStatus({ paths }).installed, false);
+  assert.equal(getStatusLineStatus({ paths }).configured, false);
+});
+
+test('Graphical statusLine renders ANSI progress bars, quota, costs, and adapts to terminal width', t => {
+  const { paths } = makeTempPaths(t);
+  mkdirSync(paths.pluginDataDir, { recursive: true });
+  writeFileSync(paths.accountsPath, JSON.stringify({
+    accounts: [{ id: 'acc-1', email: 'dev@example.com', alias: 'main' }]
+  }), 'utf8');
+
+  const bar = renderGraphicalBar(50, { width: 10, color: false });
+  assert.equal(bar.length, 10);
+  assert.equal(bar, '█████░░░░░');
+
+  const pool = selectPrimaryQuotaPool({
+    'gemini-weekly': { remaining_fraction: 0.92, reset_in_seconds: 5 * 86400 },
+    'claude-weekly': { remaining_fraction: 0.35, reset_in_seconds: 2 * 3600 }
+  }, 'gemini-4-neon');
+  assert.equal(pool.key, 'gemini-weekly');
+
+  const samplePayload = {
+    conversation_id: 'conv-resume-1',
+    terminal_width: 145,
+    model: { id: 'gemini-4-neon', display_name: 'Gemini 4 Neon' },
+    context_window: {
+      used_percentage: 24.5,
+      context_window_size: 512000,
+      total_input_tokens: 150000,
+      total_output_tokens: 12000,
+      current_usage: {
+        input_tokens: 5000,
+        cache_read_input_tokens: 120000,
+        output_tokens: 600
+      }
+    },
+    cost: { total_usd: 0.42 },
+    quota: {
+      'gemini-weekly': { remaining_fraction: 0.92, reset_in_seconds: 5 * 86400 }
+    },
+    email: 'dev@example.com',
+    plan_tier: 'Pro'
+  };
+  const todaySummary = {
+    currency: 'USD',
+    fxRates: {},
+    totals: { costUsd: 12.34, cacheSavingsUsd: 88.5, cacheHitPercent: 95.1 }
+  };
+
+  // Seed persisted transcript for conv-resume-1 so resumed conversation accumulates all historical requests
+  const resumeLogDir = join(paths.cliDataDir, 'brain', 'conv-resume-1', '.system_generated', 'logs');
+  mkdirSync(resumeLogDir, { recursive: true });
+  writeFileSync(join(resumeLogDir, 'transcript.jsonl'), [
+    JSON.stringify({
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      created_at: '2026-12-18T10:00:00Z',
+      model: 'gemini-4-neon',
+      input_tokens: 50000,
+      cache_read_tokens: 1200000,
+      output_tokens: 8000
+    }),
+    JSON.stringify({
+      step_index: 2,
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      created_at: '2026-12-18T12:00:00Z',
+      model: 'gemini-4-neon',
+      input_tokens: 40000,
+      cache_read_tokens: 1500000,
+      output_tokens: 12000
+    })
+  ].join('\n'), 'utf8');
+
+  const wide = renderStatusLine(samplePayload, { paths, todaySummaryOverride: todaySummary, color: false });
+  assert.match(wide, /CTX/);
+  assert.match(wide, /24\.5%/);
+  assert.match(wide, /总耗 2\.81M/);
+  assert.match(wide, /96\.0%/);
+  assert.match(wide, /\$0\.42/);
+  assert.match(wide, /\$12\.34/);
+  assert.match(wide, /\$88\.50/);
+  assert.match(wide, /92% \(5d\)/);
+  assert.match(wide, /main·Pro/);
+
+  // Starting a brand-new conversation resets cumulative session tokens to 0
+  const freshSession = renderStatusLine({
+    conversation_id: 'conv-brand-new',
+    terminal_width: 140,
+    context_window: { used_percentage: 0, context_window_size: 512000 }
+  }, { paths, todaySummaryOverride: todaySummary, color: false });
+  assert.match(freshSession, /总耗 0/);
+
+  const critical = renderStatusLine({
+    ...samplePayload,
+    context_window: { ...samplePayload.context_window, used_percentage: 89.2 }
+  }, { paths, todaySummaryOverride: todaySummary, color: false });
+  assert.match(critical, /\/compact/);
+
+  const narrow = renderStatusLine({ ...samplePayload, terminal_width: 64 }, {
+    paths,
+    todaySummaryOverride: todaySummary,
+    color: false
+  });
+  assert.match(narrow, /Σ 2\.81M/);
+  assert.ok(visibleLength(narrow) <= 62, `expected narrow line <= 62 cols, got ${visibleLength(narrow)}: ${narrow}`);
+});
+
+test('statusLine manager preserves existing agy settings.json keys and supports CLI enable/disable/preview', async t => {
+  const { paths } = makeTempPaths(t);
+  mkdirSync(paths.cliDataDir, { recursive: true });
+  writeFileSync(paths.agyCliSettingsPath, JSON.stringify({
+    colorScheme: 'dark',
+    usageIndicators: ['context']
+  }), 'utf8');
+
+  const enabled = enableStatusLine({
+    paths,
+    nodePath: '/usr/local/bin/node',
+    scriptPath: '/usr/local/lib/node_modules/agy-cli-powertools/scripts/cli-statusline.mjs',
+    stackWithDefault: true
+  });
+  assert.equal(enabled.ok, true);
+  const rawAfter = JSON.parse(readFileSync(paths.agyCliSettingsPath, 'utf8'));
+  assert.equal(rawAfter.colorScheme, 'dark');
+  assert.deepEqual(rawAfter.usageIndicators, ['context']);
+  assert.equal(rawAfter.statusLine.type, 'command');
+  assert.equal(rawAfter.statusLine.enabled, true);
+  assert.equal(rawAfter.statusLine.stack_with_default, true);
+  assert.match(rawAfter.statusLine.command, /cli-statusline\.mjs/);
+
+  const out = [];
+  const code = await runCli(['statusline', 'status', '--json'], { paths, stdout: s => out.push(s), stderr: () => {} });
+  assert.equal(code, 0);
+  assert.equal(JSON.parse(out.join('\n')).managedByUs, true);
+
+  disableStatusLine({ paths, removeEntry: false });
+  assert.equal(JSON.parse(readFileSync(paths.agyCliSettingsPath, 'utf8')).statusLine.enabled, false);
+
+  disableStatusLine({ paths, removeEntry: true });
+  assert.equal(JSON.parse(readFileSync(paths.agyCliSettingsPath, 'utf8')).statusLine, undefined);
+  assert.equal(JSON.parse(readFileSync(paths.agyCliSettingsPath, 'utf8')).colorScheme, 'dark');
 });

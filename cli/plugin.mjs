@@ -10,6 +10,12 @@ import {
   isEphemeralNpxPath
 } from './context-hook.mjs';
 import { createCliSettingsStore, resolveCliPaths } from './paths.mjs';
+import {
+  defaultStatusLineScriptPath,
+  disableStatusLine,
+  enableStatusLine,
+  getStatusLineStatus
+} from './statusline.mjs';
 
 export const PLUGIN_DIR_NAME = 'agy-cli-powertools';
 
@@ -56,11 +62,14 @@ export function installAgyPlugin({
   nodePath = process.execPath,
   hookScriptPath = defaultHookScriptPath(),
   mcpScriptPath = defaultMcpScriptPath(),
+  statusLineScriptPath = defaultStatusLineScriptPath(),
   enableAutoHint = true,
   mode,
   warnPercent,
   criticalPercent,
-  enableMcp = true
+  enableMcp = true,
+  enableStatusLine: shouldEnableStatusLine = true,
+  stackWithDefault
 } = {}) {
   const pluginDir = resolvePluginInstallDir(paths);
   const skillDir = join(pluginDir, 'skills', 'agy-pt');
@@ -123,6 +132,19 @@ export function installAgyPlugin({
     }
   });
 
+  // 7. Configure graphical bottom statusLine in ~/.gemini/antigravity-cli/settings.json
+  let statusLineResult = null;
+  if (shouldEnableStatusLine) {
+    statusLineResult = enableStatusLine({
+      paths,
+      nodePath,
+      scriptPath: statusLineScriptPath,
+      ...(stackWithDefault !== undefined ? { stackWithDefault } : {}),
+      ...(warnPercent != null ? { warnPercent } : {}),
+      ...(criticalPercent != null ? { criticalPercent } : {})
+    });
+  }
+
   const ephemeralWarning = isEphemeralNpxPath(hookScriptPath)
     ? '检测到当前通过临时 npx 缓存安装，缓存清理后插件脚本可能失效；建议先执行 `npm i -g agy-cli-powertools` 后再运行 `agy-pt plugin install`。'
     : '';
@@ -132,18 +154,28 @@ export function installAgyPlugin({
     version: PKG.version,
     pluginDir,
     mcpEnabled: Boolean(enableMcp),
+    statusLineEnabled: Boolean(statusLineResult?.ok),
+    statusLine: statusLineResult,
     config: settings.contextHook,
     ...(ephemeralWarning ? { ephemeralWarning } : {})
   };
 }
 
-export function uninstallAgyPlugin({ paths = resolveCliPaths() } = {}) {
+export function uninstallAgyPlugin({ paths = resolveCliPaths(), keepStatusLine = false } = {}) {
   const pluginDir = resolvePluginInstallDir(paths);
   const existed = existsSync(pluginDir);
   if (existed) {
     rmSync(pluginDir, { recursive: true, force: true });
   }
-  return { ok: true, removed: existed, pluginDir };
+  let statusLineRemoved = false;
+  if (!keepStatusLine) {
+    const slStatus = getStatusLineStatus({ paths });
+    if (slStatus.managedByUs) {
+      disableStatusLine({ paths, removeEntry: true });
+      statusLineRemoved = true;
+    }
+  }
+  return { ok: true, removed: existed, statusLineRemoved, pluginDir };
 }
 
 export function getAgyPluginStatus({ paths = resolveCliPaths() } = {}) {
@@ -154,6 +186,7 @@ export function getAgyPluginStatus({ paths = resolveCliPaths() } = {}) {
     if (existsSync(manifestPath)) manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   } catch {}
   const settings = createCliSettingsStore(paths).get();
+  const statusLine = getStatusLineStatus({ paths });
   return {
     installed: Boolean(manifest),
     version: manifest?.version || '',
@@ -161,6 +194,7 @@ export function getAgyPluginStatus({ paths = resolveCliPaths() } = {}) {
     hasHooks: existsSync(join(pluginDir, 'hooks.json')),
     hasMcp: existsSync(join(pluginDir, 'mcp_config.json')),
     hasSkill: existsSync(join(pluginDir, 'skills', 'agy-pt', 'SKILL.md')),
-    autoHint: settings.contextHook
+    autoHint: settings.contextHook,
+    statusLine
   };
 }

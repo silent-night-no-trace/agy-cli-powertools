@@ -9,9 +9,13 @@
 
 <p><strong>简体中文</strong> | <a href="README_EN.md">English</a> | <a href="docs/CLI_POWERTOOLS.md">详细使用手册</a> | <a href="docs/MAINTAINING.md">维护与发版指南</a></p>
 
-**面向 Antigravity CLI（`agy`）的轻量化增强工具集** — 零第三方依赖，提供用量/Token/费用统计、单会话上下文分析、多账号安全切号与对话内上下文/缓存实时提示。
+**面向 Antigravity CLI（`agy`）的轻量化增强工具集** — 零第三方依赖，提供输入框底部彩色图形化状态栏、`:pt` 零 Token 窗口内快捷指令、用量/Token/费用统计、单会话上下文分析与多账号安全切号。
 
 > **基于原项目开发声明**：本项目基于开源项目 **[WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools)**（MIT License）二次开发并精简。原项目面向 Antigravity 桌面客户端（Electron UI），本仓库移除了桌面端界面、Sidecar 与多语种前端资源，仅保留并复用其核心数据解析、计费与系统凭据库模块（`lib/`），专注服务于终端版 `agy` CLI。
+
+<p align="center">
+  <img src="docs/assets/statusline-preview.png" alt="Agy CLI Powertools 窗口内效果图（底部图形化状态栏与 :pt 零 Token 指令）" width="100%" />
+</p>
 
 ---
 
@@ -26,12 +30,15 @@
   - 复用系统凭据库（macOS 钥匙串 / Windows 凭据管理器 / Linux Secret Service），与桌面版 Powertools 共用 `accounts.json` 与凭据槽位。
   - 切号时自动备份当前登录账号、检查 `agy server` 活跃任务（默认拒绝强切防中断）、先停 `agy server` 防旧 language server 回写串号、写回目标凭据后再重启并二次校验。
 - **窗口内原生集成（`agy-pt plugin install`）**
-  - 一键注册为 `agy` 官方插件（`~/.gemini/config/plugins/agy-cli-powertools/`），**完全不用切出 `agy` 窗口**：
-  - **`:pt` 零 Token 快捷命令**：直接在 `agy` 输入框发送 `:pt stats`、`:pt session`、`:pt account list`、`:pt hook mode alert` 等，在调用大模型前由 `PreInvocation` Hook 毫秒级拦截并返回 Markdown 表格，**不调用模型、不花 Token**。
-  - **每轮自动上下文 / 缓存实时提示**：基于 `hooks.json` 的 `systemMessage: ""` + `metadata.user_markdown` 在对话流中行内渲染紧凑提示，**零模型上下文开销**：
+  - 一键集成到 `agy` 官方插件与底部状态栏，**完全不用切出 `agy` 窗口**：
+  - **输入框底部图形化状态栏（`agy-pt statusline`）**：基于 `agy` 官方 `~/.gemini/antigravity-cli/settings.json` 的 `statusLine` 能力，在输入框正下方常驻渲染彩色进度条与实时遥测（默认 `stack_with_default: true` 叠加在原生底部栏下方，不遮挡原有控制栏）：
     ```text
-    📊 上下文 27.1% (138.9K/512.0K) · 缓存命中 97.8% (会话 93.3%) · 本轮 3.1K in / 135.8K cache / 336 out (~$0.03 · 累计 $2.10)
+    CTX ███▉░░░░░░ 39.0% (199.5K/512.0K) │ 总耗 9.76M │ ⚡ 缓存 98.7% │ 💰 会话 $4.03 · 今日 $19.97 (省 $152.87) │ █ 88% (5d) │ 👤 main·Pro
     ```
+    - **双口径 Token 清晰分离**：`CTX` 实时展示当前上下文窗口进度条（`<70%` 绿 / `≥70%` 黄 / `≥85%` 红并提示 `/compact`）；`总耗`（窄屏 `Σ`）展示当前会话累计总消耗 Token（`/resume` 恢复会话自动延续累计，新开会话自动归零）。
+    - **终端宽度自适应 + 分级缓存**：按 `terminal_width` 自动折叠次要分段不换行，今日汇总 15 秒缓存、会话累计 2 秒缓存（换会话或 Token 变化即失效），常态刷新仅约 `60ms`。
+  - **`:pt` 零 Token 快捷命令**：直接在 `agy` 输入框发送 `:pt stats`、`:pt session`、`:pt account list`、`:pt statusline compact|bar`、`:pt hook mode alert` 等，在调用大模型前由 `PreInvocation` Hook 毫秒级拦截并返回 Markdown 表格，**不调用模型、不花 Token**。
+  - **每轮自动上下文 / 缓存实时提示**：基于 `hooks.json` 的 `systemMessage: ""` + `metadata.user_markdown` 在对话流中行内渲染紧凑提示，**零模型上下文开销**。
   - **自然语言查询（内置只读 MCP + Skill）**：直接在 `agy` 窗口里问“今天花了多少 Token？”、“当前上下文占用多少？”，Agent 自动调用本地 `pt_*` MCP 工具回答。
 
 ---
@@ -55,19 +62,27 @@ npx agy-cli-powertools stats --today
 npm i -g github:silent-night-no-trace/agy-cli-powertools
 ```
 
-> 提示：如需启用常驻的对话内 Hook（`agy-pt hook enable`），建议使用方式一或方式三全局安装，避免临时 `npx` 缓存被清理导致路径失效。
+> 提示：如需启用常驻的底部状态栏（`agy-pt statusline enable`）或插件集成（`agy-pt plugin install`），建议使用方式一或方式三全局安装，避免临时 `npx` 缓存被清理导致脚本路径失效。
 
 ### 常用命令
 
 ```bash
-# 0. 一键集成到 agy 窗口内（推荐！装完重开 agy 即可在窗口内直接用 :pt 命令 + 自动提示 + MCP）
+# 0. 一键集成到 agy 窗口内（推荐！同时开启底部图形状态栏 + :pt 命令 + 自动提示 + MCP）
 agy-pt plugin install
 
-# 之后直接在 agy 对话框里输入（零模型 Token 消耗）：
+# 在当前 agy 输入框运行 /statusline enable 可立即刷新底部状态栏；重开 agy 后全部插件能力生效
+# 之后可直接留在 agy 对话框里输入（零模型 Token 消耗）：
 #   :pt stats --today --by-project
 #   :pt session --requests
 #   :pt account list
+#   :pt statusline status|compact|bar|off
 #   :pt hook mode alert
+
+# 单独管理输入框底部图形化状态栏：
+agy-pt statusline preview                     # 在终端实时预览底部状态栏渲染效果
+agy-pt statusline enable --stack              # 叠加在 agy 原生状态栏下方（默认）
+agy-pt statusline enable --replace --compact  # 替换原生状态栏并启用紧凑样式
+agy-pt statusline disable                     # 关闭底部状态栏
 
 # 也可以在外部终端随时执行：
 # 1. 用量、Token 与费用统计
