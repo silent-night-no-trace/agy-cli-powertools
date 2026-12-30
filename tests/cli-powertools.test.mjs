@@ -31,7 +31,8 @@ import {
   getStatusLineStatus,
   renderGraphicalBar,
   renderStatusLine,
-  selectPrimaryQuotaPool
+  selectPrimaryQuotaPool,
+  selectQuotaPools
 } from '../cli/statusline.mjs';
 import { handleMcpRequest } from '../scripts/cli-mcp-server.mjs';
 
@@ -432,6 +433,34 @@ test('Graphical statusLine renders ANSI progress bars, quota, costs, and adapts 
   }, 'gemini-4-neon');
   assert.equal(pool.key, 'gemini-weekly');
 
+  // Regression: when both weekly and 5h buckets exist, 5h must be primary even if weekly has lower remaining_fraction or comes first
+  const realisticQuota = {
+    'gemini-weekly': { remaining_fraction: 0.51, reset_in_seconds: 31 * 3600 },
+    'gemini-5h': { remaining_fraction: 0.85, reset_in_seconds: 3 * 3600 },
+    '3p-weekly': { remaining_fraction: 1 },
+    '3p-5h': { remaining_fraction: 1 },
+    'gemini-disabled': { remaining_fraction: null, disabled: true }
+  };
+  assert.equal(selectPrimaryQuotaPool(realisticQuota, 'Gemini Carbon (High)').key, 'gemini-5h');
+  assert.equal(selectPrimaryQuotaPool(realisticQuota, 'Gemini Helium').key, 'gemini-5h');
+  assert.equal(selectPrimaryQuotaPool(realisticQuota, 'Orchestrator (Neon)').key, 'gemini-5h');
+  assert.equal(selectPrimaryQuotaPool(realisticQuota, 'Claude Opus 5.5').key, '3p-5h');
+  assert.equal(selectPrimaryQuotaPool(realisticQuota, 'Orchestrator (Claude Opus 5.5)').key, '3p-5h');
+
+  const dualPools = selectQuotaPools(realisticQuota, 'Gemini Carbon (High)');
+  assert.equal(dualPools.fiveHour?.key, 'gemini-5h');
+  assert.equal(dualPools.weekly?.key, 'gemini-weekly');
+
+  // Hint from agy model.quota_bucket resolves custom/future bucket prefixes accurately
+  const hintedPools = selectQuotaPools({
+    'gemini-5h': { remaining_fraction: 0.4 },
+    'gemini-weekly': { remaining_fraction: 0.5 },
+    'custom-tier-5h': { remaining_fraction: 0.72 },
+    'custom-tier-weekly': { remaining_fraction: 0.9 }
+  }, 'future-unknown-model', { quotaBucket: 'custom-tier-5h' });
+  assert.equal(hintedPools.fiveHour?.key, 'custom-tier-5h');
+  assert.equal(hintedPools.weekly?.key, 'custom-tier-weekly');
+
   const samplePayload = {
     conversation_id: 'conv-resume-1',
     terminal_width: 145,
@@ -497,6 +526,37 @@ test('Graphical statusLine renders ANSI progress bars, quota, costs, and adapts 
   assert.match(wide, /92% \(5d\)/);
   assert.match(wide, /main·Pro/);
 
+  // Dual quota rendering (both 5h and weekly displayed side-by-side by default, fitting cleanly at 120 cols)
+  const dualPayload120 = {
+    ...samplePayload,
+    terminal_width: 120,
+    model: { id: 'gemini-carbon-high', display_name: 'Gemini Carbon (High)', quota_bucket: 'gemini-5h' },
+    quota: realisticQuota
+  };
+  const dual120 = renderStatusLine(dualPayload120, { paths, todaySummaryOverride: todaySummary, color: false });
+  assert.match(dual120, /5h .*85% \(3h\)/);
+  assert.match(dual120, /周 .*51% \(1d\)/);
+  assert.match(dual120, /main·Pro/);
+  assert.ok(visibleLength(dual120) <= 118, `expected 120-col dual quota line <= 118 cols, got ${visibleLength(dual120)}: ${dual120}`);
+
+  const only5h = renderStatusLine(dualPayload120, {
+    paths,
+    todaySummaryOverride: todaySummary,
+    settingsOverride: { ...createCliSettingsStore(paths).get(), statusLine: { quotaMode: '5h' } },
+    color: false
+  });
+  assert.match(only5h, /5h .*85% \(3h\)/);
+  assert.doesNotMatch(only5h, /周 .*51%/);
+
+  const onlyWeekly = renderStatusLine(dualPayload120, {
+    paths,
+    todaySummaryOverride: todaySummary,
+    settingsOverride: { ...createCliSettingsStore(paths).get(), statusLine: { quotaMode: 'weekly' } },
+    color: false
+  });
+  assert.match(onlyWeekly, /周 .*51% \(1d\)/);
+  assert.doesNotMatch(onlyWeekly, /5h .*85%/);
+
   // Starting a brand-new conversation resets cumulative session tokens to 0
   const freshSession = renderStatusLine({
     conversation_id: 'conv-brand-new',
@@ -546,7 +606,22 @@ test('statusLine manager preserves existing agy settings.json keys and supports 
   const out = [];
   const code = await runCli(['statusline', 'status', '--json'], { paths, stdout: s => out.push(s), stderr: () => {} });
   assert.equal(code, 0);
-  assert.equal(JSON.parse(out.join('\n')).managedByUs, true);
+  const parsedStatus = JSON.parse(out.join('\n'));
+  assert.equal(parsedStatus.managedByUs, true);
+  assert.equal(parsedStatus.config.quotaMode, 'both');
+
+  // CLI --quota-mode & in-chat :pt statusline quota switching
+  const codeMode = await runCli(['statusline', 'enable', '--quota-mode', '5h', '--json'], { paths, stdout: () => {}, stderr: () => {} });
+  assert.equal(codeMode, 0);
+  assert.equal(createCliSettingsStore(paths).get().statusLine.quotaMode, '5h');
+
+  const inChatQuota = executeInChatCommand(':pt statusline quota both', { paths });
+  assert.equal(inChatQuota.ok, true);
+  assert.equal(createCliSettingsStore(paths).get().statusLine.quotaMode, 'both');
+
+  const inChatCfg = executeInChatCommand(':pt config statusLine.quotaMode weekly', { paths });
+  assert.equal(inChatCfg.ok, true);
+  assert.equal(createCliSettingsStore(paths).get().statusLine.quotaMode, 'weekly');
 
   disableStatusLine({ paths, removeEntry: false });
   assert.equal(JSON.parse(readFileSync(paths.agyCliSettingsPath, 'utf8')).statusLine.enabled, false);

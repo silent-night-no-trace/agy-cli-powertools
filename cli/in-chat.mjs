@@ -7,7 +7,7 @@ import {
   formatTokens,
   renderProgressBar
 } from './format.mjs';
-import { createCliSettingsStore, resolveCliPaths } from './paths.mjs';
+import { createCliSettingsStore, parseQuotaMode, resolveCliPaths } from './paths.mjs';
 import { collectSessionReport, collectStatsReport } from './stats.mjs';
 import { disableStatusLine, enableStatusLine, getStatusLineStatus } from './statusline.mjs';
 
@@ -251,7 +251,7 @@ function renderInChatHelp() {
         ['`:pt account status` / `:pt account list`', '查看当前账号与已保存多账号槽位'],
         ['`:pt account save [别名]` / `:pt account switch <别名>`', '保存当前号或安全切换账号'],
         ['`:pt hook status` / `:pt hook mode summary|alert` / `:pt hook on|off`', '管理每轮自动上下文/缓存提示'],
-        ['`:pt statusline status` / `:pt statusline on|off|compact|bar`', '管理输入框底部图形化状态栏'],
+        ['`:pt statusline status` / `:pt statusline on|off|compact|bar` / `:pt statusline quota both|5h|weekly`', '管理底部图形化状态栏及 5h/周额度显示模式'],
         ['`:pt config [key] [value]`', '查看或修改默认币种 / 范围等配置']
       ]
     )
@@ -434,7 +434,7 @@ export function executeInChatCommand(rawInput, {
         return {
           handled: true,
           ok: true,
-          markdown: `📊 输入框底部图形化状态栏：**${st.enabled ? '开启' : '关闭'}** · style=\`${st.config.style}\` · stack=\`${st.stackWithDefault}\` · warn=${st.config.warnPercent}% · critical=${st.config.criticalPercent}%`
+          markdown: `📊 输入框底部图形化状态栏：**${st.enabled ? '开启' : '关闭'}** · style=\`${st.config.style}\` · quota=\`${st.config.quotaMode}\` · stack=\`${st.stackWithDefault}\` · warn=${st.config.warnPercent}% · critical=${st.config.criticalPercent}%`
         };
       }
       if (sub === 'on' || sub === 'enable') {
@@ -450,10 +450,27 @@ export function executeInChatCommand(rawInput, {
         return { handled: true, ok: true, markdown: '✅ 已关闭输入框底部图形化状态栏。' };
       }
       if (sub === 'compact' || sub === 'bar') {
+        const st = getStatusLineStatus({ paths });
+        if (st.configured) {
+          const next = createCliSettingsStore(paths).update({ statusLine: { style: sub } });
+          return { handled: true, ok: true, markdown: `✅ 已切换底部状态栏样式为 \`${next.statusLine.style}\`。` };
+        }
         const res = enableStatusLine({ paths, style: sub });
         return { handled: true, ok: true, markdown: `✅ 已切换底部状态栏样式为 \`${res.config.style}\`。` };
       }
-      return { handled: true, ok: false, markdown: '⚠️ 用法：`:pt statusline status|on|off|compact|bar`' };
+      const directQuotaMode = sub === 'quota' ? parseQuotaMode(positionals[2]) : parseQuotaMode(sub);
+      if (sub === 'quota' || directQuotaMode) {
+        if (!directQuotaMode) {
+          return { handled: true, ok: false, markdown: '⚠️ 用法：`:pt statusline quota both|5h|weekly`' };
+        }
+        const st = getStatusLineStatus({ paths });
+        const nextMode = st.configured
+          ? createCliSettingsStore(paths).update({ statusLine: { quotaMode: directQuotaMode, showQuota: true } }).statusLine.quotaMode
+          : enableStatusLine({ paths, quotaMode: directQuotaMode, showQuota: true }).config.quotaMode;
+        const desc = nextMode === 'both' ? '5h + 周额度同时显示' : (nextMode === '5h' ? '仅显示 5 小时额度' : '仅显示周额度');
+        return { handled: true, ok: true, markdown: `✅ 已切换底部状态栏额度显示模式为 \`${nextMode}\`（${desc}）。` };
+      }
+      return { handled: true, ok: false, markdown: '⚠️ 用法：`:pt statusline status|on|off|compact|bar|quota both|5h|weekly`' };
     }
 
     if (cmd === 'config') {
@@ -465,7 +482,9 @@ export function executeInChatCommand(rawInput, {
       }
       if (val === undefined) {
         const cur = store.get();
-        const value = key.startsWith('contextHook.') ? cur.contextHook[key.slice('contextHook.'.length)] : cur[key];
+        const value = key.startsWith('contextHook.')
+          ? cur.contextHook[key.slice('contextHook.'.length)]
+          : (key.startsWith('statusLine.') ? cur.statusLine[key.slice('statusLine.'.length)] : cur[key]);
         return { handled: true, ok: true, markdown: `\`${key}\` = \`${JSON.stringify(value)}\`` };
       }
       const patch = {};
@@ -475,6 +494,18 @@ export function executeInChatCommand(rawInput, {
         const subKey = key.slice('contextHook.'.length);
         const parsedVal = val === 'true' ? true : val === 'false' ? false : (/^\d+$/.test(val) ? Number(val) : val);
         patch.contextHook = { [subKey]: parsedVal };
+      } else if (key.startsWith('statusLine.')) {
+        const subKey = key.slice('statusLine.'.length);
+        if (subKey === 'quotaMode') {
+          const parsedMode = parseQuotaMode(val);
+          if (!parsedMode) {
+            return { handled: true, ok: false, markdown: `⚠️ 不支持的配额显示模式 \`${val}\`，可选：\`both\` / \`5h\` / \`weekly\`` };
+          }
+          patch.statusLine = { quotaMode: parsedMode };
+        } else {
+          const parsedVal = val === 'true' ? true : val === 'false' ? false : (/^\d+$/.test(val) ? Number(val) : val);
+          patch.statusLine = { [subKey]: parsedVal };
+        }
       } else {
         return { handled: true, ok: false, markdown: `⚠️ 不支持的配置项 \`${key}\`` };
       }

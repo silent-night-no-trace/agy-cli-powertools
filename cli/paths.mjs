@@ -23,6 +23,7 @@ export const DEFAULT_CLI_SETTINGS = Object.freeze({
     barWidth: 10,
     warnPercent: 70,
     criticalPercent: 85,
+    quotaMode: 'both', // 'both' | '5h' | 'weekly'
     showTodayCost: true,
     showSessionTokens: true,
     showCache: true,
@@ -77,6 +78,14 @@ function readJsonSafe(filePath) {
   }
 }
 
+export function parseQuotaMode(value) {
+  const clean = String(value ?? '').trim().toLowerCase();
+  if (clean === 'both' || clean === 'all' || clean === 'dual') return 'both';
+  if (clean === '5h' || clean === '5hour' || clean === '5hours' || clean === 'five-hour' || clean === 'five_hour') return '5h';
+  if (clean === 'weekly' || clean === 'week' || clean === '7d') return 'weekly';
+  return null;
+}
+
 export function normalizeCliSettings(raw = {}, desktopSettings = null) {
   const desktopCurrency = typeof desktopSettings?.currency === 'string' && desktopSettings.currency.trim()
     ? desktopSettings.currency.trim().toUpperCase()
@@ -111,6 +120,7 @@ export function normalizeCliSettings(raw = {}, desktopSettings = null) {
   const slBarWidth = Number.isFinite(Number(rawStatusLine.barWidth))
     ? Math.max(4, Math.min(24, Math.round(Number(rawStatusLine.barWidth))))
     : DEFAULT_CLI_SETTINGS.statusLine.barWidth;
+  const slQuotaMode = parseQuotaMode(rawStatusLine.quotaMode) || DEFAULT_CLI_SETTINGS.statusLine.quotaMode;
   return {
     currency,
     pricingMode,
@@ -131,6 +141,7 @@ export function normalizeCliSettings(raw = {}, desktopSettings = null) {
       barWidth: slBarWidth,
       warnPercent: slWarnPercent,
       criticalPercent: slCriticalPercent,
+      quotaMode: slQuotaMode,
       showTodayCost: rawStatusLine.showTodayCost !== false,
       showSessionTokens: rawStatusLine.showSessionTokens !== false,
       showCache: rawStatusLine.showCache !== false,

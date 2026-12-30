@@ -33,10 +33,11 @@
   - 一键集成到 `agy` 官方插件与底部状态栏，**完全不用切出 `agy` 窗口**：
   - **输入框底部图形化状态栏（`agy-pt statusline`）**：基于 `agy` 官方 `~/.gemini/antigravity-cli/settings.json` 的 `statusLine` 能力，在输入框正下方常驻渲染彩色进度条与实时遥测（默认 `stack_with_default: true` 叠加在原生底部栏下方，不遮挡原有控制栏）：
     ```text
-    CTX ███▉░░░░░░ 39.0% (199.5K/512.0K) │ 总耗 9.76M │ ⚡ 缓存 98.7% │ 💰 会话 $4.03 · 今日 $19.97 (省 $152.87) │ █ 88% (5d) │ 👤 main·Pro
+    CTX ███▉░░░░░░ 39.0% (199.5K/512.0K) │ 总耗 9.76M │ ⚡ 缓存 98.7% │ 💰 会话 $4.03 · 今日 $19.97 (省 $152.87) │ 5h ▆ 76% (3h) · 周 █ 88% (5d) │ 👤 main·Pro
     ```
     - **双口径 Token 清晰分离**：`CTX` 实时展示当前上下文窗口进度条（`<70%` 绿 / `≥70%` 黄 / `≥85%` 红并提示 `/compact`）；`总耗`（窄屏 `Σ`）展示当前会话累计总消耗 Token（`/resume` 恢复会话自动延续累计，新开会话自动归零）。
-    - **终端宽度自适应 + 分级缓存**：按 `terminal_width` 自动折叠次要分段不换行，今日汇总 15 秒缓存、会话累计 2 秒缓存（换会话或 Token 变化即失效），常态刷新仅约 `60ms`。
+    - **5 小时额度 + 周额度同显与自由切换**：自动匹配当前模型所属配额组（Gemini / Claude & GPT / Argon），默认同时展示 `5h` 与 `周` 剩余比例及重置倒计时，也可通过 `--quota-mode both|5h|weekly` 或窗口内 `:pt statusline quota both|5h|weekly` 一键切换。
+    - **终端宽度逐级自适应 + 分级缓存**：按 `terminal_width` 优先精简次要文字修饰、再折叠低优分段，120 列常规终端即可单行完整容纳全部指标；今日汇总 15 秒缓存、会话累计 2 秒缓存（换会话或 Token 变化即失效），常态刷新仅约 `60ms`。
   - **`:pt` 零 Token 快捷命令**：直接在 `agy` 输入框发送 `:pt stats`、`:pt session`、`:pt account list`、`:pt statusline compact|bar`、`:pt hook mode alert` 等，在调用大模型前由 `PreInvocation` Hook 毫秒级拦截并返回 Markdown 表格，**不调用模型、不花 Token**。
   - **每轮自动上下文 / 缓存实时提示**：基于 `hooks.json` 的 `systemMessage: ""` + `metadata.user_markdown` 在对话流中行内渲染紧凑提示，**零模型上下文开销**。
   - **自然语言查询（内置只读 MCP + Skill）**：直接在 `agy` 窗口里问“今天花了多少 Token？”、“当前上下文占用多少？”，Agent 自动调用本地 `pt_*` MCP 工具回答。
@@ -76,11 +77,13 @@ agy-pt plugin install
 #   :pt session --requests
 #   :pt account list
 #   :pt statusline status|compact|bar|off
+#   :pt statusline quota both|5h|weekly
 #   :pt hook mode alert
 
 # 单独管理输入框底部图形化状态栏：
 agy-pt statusline preview                     # 在终端实时预览底部状态栏渲染效果
-agy-pt statusline enable --stack              # 叠加在 agy 原生状态栏下方（默认）
+agy-pt statusline enable --stack              # 叠加在 agy 原生状态栏下方（默认同时显示 5h + 周额度）
+agy-pt statusline enable --quota-mode 5h      # 仅显示 5 小时额度（可选 both | 5h | weekly）
 agy-pt statusline enable --replace --compact  # 替换原生状态栏并启用紧凑样式
 agy-pt statusline disable                     # 关闭底部状态栏
 

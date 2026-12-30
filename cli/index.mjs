@@ -7,7 +7,7 @@ import {
   getContextHookStatus
 } from './context-hook.mjs';
 import { createStyler } from './format.mjs';
-import { createCliSettingsStore, resolveCliPaths } from './paths.mjs';
+import { createCliSettingsStore, parseQuotaMode, resolveCliPaths } from './paths.mjs';
 import { getAgyPluginStatus, installAgyPlugin, uninstallAgyPlugin } from './plugin.mjs';
 import {
   buildPreviewPayload,
@@ -114,12 +114,12 @@ export function renderHelp() {
     '    remove <target>               从槽位中移除账号并清理对应钥匙串槽位',
     '',
     '  plugin <subcommand>             安装/管理 agy 窗口内集成（底部图形状态栏 + :pt 零 Token 指令 + 自动提示 + MCP/Skill）',
-    '    install [--mode summary|alert] [--warn 70] [--critical 85] [--no-statusline] [--replace] [--no-mcp] [--no-auto-hint]',
+    '    install [--mode summary|alert] [--warn 70] [--critical 85] [--quota-mode both|5h|weekly] [--no-statusline] [--replace] [--no-mcp] [--no-auto-hint]',
     '    status                        查看插件与底部状态栏集成状态',
     '    uninstall [--keep-statusline] 卸载插件目录（保留所有个人配置与账号数据）',
     '',
     '  statusline <subcommand>         管理 agy 输入框底部图形化状态栏 (~/.gemini/antigravity-cli/settings.json)',
-    '    enable [--stack|--replace] [--compact|--bar] [--warn 70] [--critical 85] [--no-today] [--no-quota] [--no-account]',
+    '    enable [--stack|--replace] [--compact|--bar] [--quota-mode both|5h|weekly] [--warn 70] [--critical 85] [--no-today] [--no-quota] [--no-account]',
     '    disable [--remove]            关闭（或移除）底部状态栏',
     '    status                        查看底部状态栏配置状态',
     '    preview [--width 120]         使用当前本地数据预览底部状态栏渲染效果',
@@ -310,7 +310,8 @@ export async function runCli(argv = process.argv.slice(2), {
           stackWithDefault: flags.replace ? false : (flags.stack ? true : undefined),
           mode: typeof flags.mode === 'string' ? flags.mode : undefined,
           warnPercent: flags.warn != null ? Number(flags.warn) : undefined,
-          criticalPercent: flags.critical != null ? Number(flags.critical) : undefined
+          criticalPercent: flags.critical != null ? Number(flags.critical) : undefined,
+          quotaMode: typeof flags['quota-mode'] === 'string' ? flags['quota-mode'] : undefined
         });
         if (flags.json) {
           stdout(JSON.stringify(result, null, 2));
@@ -356,7 +357,7 @@ export async function runCli(argv = process.argv.slice(2), {
           stdout(s.bold('Agy CLI 输入框底部图形化状态栏 (statusLine)'));
           stdout(`  当前状态: ${status.enabled ? s.green(status.managedByUs ? '已启用 (agy-pt)' : '已启用 (自定义脚本)') : s.dim('未启用')}`);
           stdout(`  显示模式: ${status.stackWithDefault ? '叠加在原生状态栏下方 (stack_with_default=true)' : '替换原生状态栏'}`);
-          stdout(`  样式选项: style=${status.config.style} · barWidth=${status.config.barWidth} · warn=${status.config.warnPercent}% · critical=${status.config.criticalPercent}%`);
+          stdout(`  样式选项: style=${status.config.style} · barWidth=${status.config.barWidth} · quotaMode=${status.config.quotaMode} · warn=${status.config.warnPercent}% · critical=${status.config.criticalPercent}%`);
           stdout(`  配置文件: ${status.settingsPath}`);
         }
         return 0;
@@ -370,10 +371,11 @@ export async function runCli(argv = process.argv.slice(2), {
           barWidth: flags['bar-width'] != null ? Number(flags['bar-width']) : undefined,
           warnPercent: flags.warn != null ? Number(flags.warn) : undefined,
           criticalPercent: flags.critical != null ? Number(flags.critical) : undefined,
+          quotaMode: typeof flags['quota-mode'] === 'string' ? flags['quota-mode'] : undefined,
           showTodayCost: flags['no-today'] ? false : undefined,
           showSessionTokens: flags['no-tokens'] ? false : undefined,
           showCache: flags['no-cache'] ? false : undefined,
-          showQuota: flags['no-quota'] ? false : undefined,
+          showQuota: flags['no-quota'] ? false : (typeof flags['quota-mode'] === 'string' ? true : undefined),
           showAccount: flags['no-account'] ? false : undefined
         });
         if (flags.json) {
@@ -522,8 +524,14 @@ export async function runCli(argv = process.argv.slice(2), {
         patch.contextHook = { [subKey]: parsedVal };
       } else if (key.startsWith('statusLine.')) {
         const subKey = key.slice('statusLine.'.length);
-        const parsedVal = val === 'true' ? true : val === 'false' ? false : (/^\d+$/.test(val) ? Number(val) : val);
-        patch.statusLine = { [subKey]: parsedVal };
+        if (subKey === 'quotaMode') {
+          const parsedMode = parseQuotaMode(val);
+          if (!parsedMode) throw new Error(`不支持的配额显示模式 "${val}"，可选：both, 5h, weekly`);
+          patch.statusLine = { quotaMode: parsedMode };
+        } else {
+          const parsedVal = val === 'true' ? true : val === 'false' ? false : (/^\d+$/.test(val) ? Number(val) : val);
+          patch.statusLine = { [subKey]: parsedVal };
+        }
       } else {
         throw new Error(`不支持的配置项 "${key}"`);
       }

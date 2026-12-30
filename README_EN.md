@@ -31,7 +31,7 @@
   - Safely backs up the active account, guards against active `agy server` turns, stops `agy server` before swapping keychain credentials (preventing stale language-server overwrite), restores the target slot, restarts `agy server`, and verifies login state.
 - **Native In-Window `agy` Integration (`agy-pt plugin install`)**
   - Registers both a native plugin (`~/.gemini/config/plugins/agy-cli-powertools/`) and a live graphical bottom `statusLine` so you never have to leave the `agy` window:
-  - **Graphical Bottom Status Bar (`agy-pt statusline`)**: Uses `agy`'s native `statusLine` hook (`~/.gemini/antigravity-cli/settings.json`, stacked below the built-in bar by default) to render a live ANSI-colored context progress bar (green `<70%`, yellow `≥70%`, red `≥85% /compact`), cumulative session total tokens (continues accumulating across `/resume`, resets to `0` on new sessions), cache hit rate, session & daily cost/savings, quota sparkline, and account alias directly underneath the prompt box—with width-adaptive truncation and lightweight disk caching (~60 ms warm refresh).
+  - **Graphical Bottom Status Bar (`agy-pt statusline`)**: Uses `agy`'s native `statusLine` hook (`~/.gemini/antigravity-cli/settings.json`, stacked below the built-in bar by default) to render a live ANSI-colored context progress bar (green `<70%`, yellow `≥70%`, red `≥85% /compact`), cumulative session total tokens (continues accumulating across `/resume`, resets to `0` on new sessions), cache hit rate, session & daily cost/savings, **dual 5-hour + weekly quota sparklines & reset countdowns** (configurable via `--quota-mode both|5h|weekly` or `:pt statusline quota both|5h|weekly`), and account alias directly underneath the prompt box—with progressive width-adaptive compaction and lightweight disk caching (~60 ms warm refresh).
   - **Zero-Token `:pt` Shortcuts**: Type `:pt stats`, `:pt session`, `:pt account list`, `:pt statusline compact|bar`, or `:pt hook mode alert` directly in the `agy` input box. Intercepted on `PreInvocation` before the model is called, rendering Markdown tables inline in milliseconds with **zero model token cost**.
   - **Automatic In-Conversation Context & Cache Hints**: Uses native `hooks.json` (`systemMessage: ""` + `metadata.user_markdown`) for live per-turn context usage, cache hit rate, and turn cost with zero context overhead.
   - **Natural-Language Queries (Bundled Stdio MCP + Skill)**: Ask "how many tokens did I spend today?" inside `agy` and let the agent query local `pt_*` MCP tools directly.
@@ -71,11 +71,13 @@ agy-pt plugin install
 #   :pt session --requests
 #   :pt account list
 #   :pt statusline status|compact|bar|off
+#   :pt statusline quota both|5h|weekly
 #   :pt hook mode alert
 
 # Manage the graphical bottom statusLine independently:
 agy-pt statusline preview
 agy-pt statusline enable --stack
+agy-pt statusline enable --quota-mode 5h
 agy-pt statusline enable --replace --compact
 agy-pt statusline disable
 

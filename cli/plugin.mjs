@@ -53,6 +53,7 @@ Remind the user (when helpful) that they can also type these shortcuts directly 
 - \`:pt stats [--today|--week|--all] [--currency CNY] [--by-project]\`
 - \`:pt session [--requests|--list]\`
 - \`:pt account status\` / \`:pt account list\` / \`:pt account save [alias]\` / \`:pt account switch <alias>\`
+- \`:pt statusline status\` / \`:pt statusline on|off|compact|bar\` / \`:pt statusline quota both|5h|weekly\`
 - \`:pt hook status\` / \`:pt hook on|off\` / \`:pt hook mode summary|alert\`
 `;
 }
@@ -67,6 +68,7 @@ export function installAgyPlugin({
   mode,
   warnPercent,
   criticalPercent,
+  quotaMode,
   enableMcp = true,
   enableStatusLine: shouldEnableStatusLine = true,
   stackWithDefault
@@ -141,7 +143,8 @@ export function installAgyPlugin({
       scriptPath: statusLineScriptPath,
       ...(stackWithDefault !== undefined ? { stackWithDefault } : {}),
       ...(warnPercent != null ? { warnPercent } : {}),
-      ...(criticalPercent != null ? { criticalPercent } : {})
+      ...(criticalPercent != null ? { criticalPercent } : {}),
+      ...(quotaMode !== undefined ? { quotaMode } : {})
     });
   }
 

@@ -22,19 +22,19 @@
 基于 `agy` CLI 官方 `~/.gemini/antigravity-cli/settings.json` 的 `statusLine` 脚本能力，在输入框正下方常驻渲染彩色 Unicode 进度条与实时遥测：
 
 ```text
-CTX ███▉░░░░░░ 39.0% (199.5K/512.0K) │ 总耗 9.76M │ ⚡ 缓存 98.7% │ 💰 会话 $4.03 · 今日 $19.97 (省 $152.87) │ █ 88% (5d) │ 👤 main·Pro
+CTX ███▉░░░░░░ 39.0% (199.5K/512.0K) │ 总耗 9.76M │ ⚡ 缓存 98.7% │ 💰 会话 $4.03 · 今日 $19.97 (省 $152.87) │ 5h ▆ 76% (3h) · 周 █ 88% (5d) │ 👤 main·Pro
 ```
 
 - **默认叠加不遮挡原生栏**：默认写入 `stack_with_default: true`，完整保留 `agy` 原生底部栏（模型、模式、快捷键提示）并在其下方叠加显示；也支持 `--replace` 替换原生状态栏。
 - **上下文占用 vs. 本会话累计总消耗**：
   - **`CTX` 图形进度条**：实时展示当前上下文窗口占用与精确子字符进度条，按阈值自动变色（`<70%` 绿色、`≥70%` 黄色、`≥85%` 亮红并高亮提示 `/compact`）。
   - **`总耗`（窄屏 `Σ`）**：按 `conversation_id` 累加当前会话所有历史与本轮请求的 Input / Cache / Output / Thinking Token——**`/resume` 恢复会话自动延续累计，新开会话 / `/new` 自动归零重新计算**。
-- **缓存、费用、配额与账号**：
+- **缓存、费用、双窗口配额与账号**：
   - `⚡ 缓存`：当前轮（或会话）缓存命中率，按 `≥80%` / `50–80%` / `<50%` 自动着色。
   - `💰 会话 · 今日 (省 ...)`：支持 `USD`、`CNY` 等多币种与 `standard` / `promo` 计费口径。
-  - `█ 88% (5d)`：自动匹配当前模型对应配额池，渲染 8 级竖条块与重置倒计时。
+  - `5h ▆ 76% (3h) · 周 █ 88% (5d)`：自动匹配当前模型所属配额组（Gemini / Claude & GPT / Argon），**默认同时渲染 5 小时额度与周额度**的 8 级竖条块及重置倒计时；也支持通过 `--quota-mode both|5h|weekly` 或 `:pt statusline quota both|5h|weekly` 切换为单窗口显示。
   - `👤 别名·套餐`：自动映射 `accounts.json` 中的友好别名（无别名时截取邮箱前缀）。
-- **宽/中/窄终端自适应与轻量缓存**：依据 `terminal_width` 动态精简标签和低优先级分段防止折行；今日统计采用 15 秒磁盘缓存、当前会话累计采用 2 秒缓存（会话 ID 或 Token 总量变动即刻失效），常态刷新仅约 `60ms`，异常静默降级不触发 `agy` 连续失败保护。
+- **宽/中/窄终端逐级自适应与轻量缓存**：依据 `terminal_width` 先精简次要标签与修饰、再折叠低优先级分段防止折行；今日统计采用 15 秒磁盘缓存、当前会话累计采用 2 秒缓存（会话 ID 或 Token 总量变动即刻失效），常态刷新仅约 `60ms`，异常静默降级不触发 `agy` 连续失败保护。
 
 ### 2. 窗口内原生插件集成（`agy-pt plugin`）
 运行 `agy-pt plugin install` 一键注册到 `~/.gemini/config/plugins/agy-cli-powertools/` 并同步开启底部状态栏，全程无需离开 `agy` 窗口：
@@ -43,7 +43,7 @@ CTX ███▉░░░░░░ 39.0% (199.5K/512.0K) │ 总耗 9.76M │ �
   - `:pt stats [--today|--week|--30d|--all] [--currency CNY] [--by-project]`
   - `:pt session [--requests|--list]`
   - `:pt account status|list|save|switch|alias|note|remove`
-  - `:pt statusline status|on|off|compact|bar`
+  - `:pt statusline status|on|off|compact|bar|quota both|5h|weekly`
   - `:pt hook status|on|off|mode summary|mode alert`
   - `:pt config [key] [value]`
 - **每轮自动上下文 / 缓存提示**：通过 `hooks.json` 的 `systemMessage: ""` + `metadata.user_markdown` 在对话流中行内渲染紧凑提示，不发送给模型、不占上下文 Token，按请求 ID 去重并自动跳过桌面端会话。
@@ -104,7 +104,8 @@ agy-pt plugin uninstall
 # 1. 输入框底部图形化状态栏（statusLine）
 agy-pt statusline preview                     # 实时预览效果（支持 --width 90 / --no-color）
 agy-pt statusline status                      # 查看当前状态栏配置
-agy-pt statusline enable --stack              # 叠加在 agy 原生状态栏下方（默认）
+agy-pt statusline enable --stack              # 叠加在 agy 原生状态栏下方（默认同时显示 5h + 周额度）
+agy-pt statusline enable --quota-mode 5h      # 切换配额显示模式（both | 5h | weekly）
 agy-pt statusline enable --replace --compact  # 替换原生状态栏并启用紧凑样式
 agy-pt statusline enable --warn 75 --critical 90 --no-account
 agy-pt statusline disable                     # 关闭（--remove 可删除 statusLine 字段）
@@ -140,6 +141,7 @@ agy-pt config
 agy-pt config currency CNY
 agy-pt config defaultRange week
 agy-pt config statusLine.barWidth 8
+agy-pt config statusLine.quotaMode both
 ```
 
 ---

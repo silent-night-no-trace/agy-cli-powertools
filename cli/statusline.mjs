@@ -6,7 +6,7 @@ import { createExchangeRateStore, createPricingStore, estimateCost, formatCurren
 import { parseSessionData } from '../lib/session-parser.mjs';
 import { buildHookCommand, inferDataDirFromPayload, isEphemeralNpxPath } from './context-hook.mjs';
 import { createStyler, formatPercent, formatTokens, visibleLength } from './format.mjs';
-import { createCliSettingsStore, resolveCliPaths } from './paths.mjs';
+import { createCliSettingsStore, parseQuotaMode, resolveCliPaths } from './paths.mjs';
 import { collectSessionReport, collectStatsReport } from './stats.mjs';
 
 const SUB_BLOCKS = ['', '▏', '▎', '▍', '▌', '▋', '▊', '▉'];
@@ -76,35 +76,118 @@ export function renderGraphicalBar(percent, {
 function formatResetCountdown(seconds) {
   const n = Number(seconds);
   if (!Number.isFinite(n) || n <= 0) return '';
-  if (n < 3600) return `${Math.max(1, Math.round(n / 60))}m`;
-  if (n < 86400) return `${Math.round(n / 3600)}h`;
+  if (n < 3600) {
+    const mins = Math.max(1, Math.round(n / 60));
+    return mins >= 60 ? '1h' : `${mins}m`;
+  }
+  if (n < 86400) {
+    const hrs = Math.round(n / 3600);
+    return hrs >= 24 ? '1d' : `${hrs}h`;
+  }
   return `${Math.round(n / 86400)}d`;
 }
 
-export function selectPrimaryQuotaPool(quotaMap, modelId = '') {
-  if (!quotaMap || typeof quotaMap !== 'object') return null;
-  const entries = Object.entries(quotaMap).filter(([, v]) => (
-    v && typeof v === 'object' && Number.isFinite(Number(v.remaining_fraction))
-  ));
-  if (!entries.length) return null;
+function classifyQuotaWindow(key = '', bucket = null) {
+  const rawWin = String(bucket?.window || '').trim().toLowerCase();
+  if (rawWin === '5h' || rawWin === '5hour' || rawWin === 'five-hour' || rawWin === 'five_hour') return '5h';
+  if (rawWin === 'weekly' || rawWin === 'week' || rawWin === '7d') return 'weekly';
+  const k = String(key || '').trim();
+  if (/(?:^|[-_])5h(?:$|[-_])|5[-_]?hour|five[-_]?hour/i.test(k)) return '5h';
+  if (/weekly|(?:^|[-_])(?:7d|week)(?:$|[-_])/i.test(k)) return 'weekly';
+  return 'other';
+}
 
-  const modelLower = String(modelId || '').toLowerCase();
-  if (modelLower.includes('gemini') || modelLower.includes('neon') || modelLower.includes('carbon') || modelLower.includes('hydrogen')) {
-    const geminiMatches = entries.filter(([k]) => k.toLowerCase().includes('gemini'));
-    if (geminiMatches.length) {
-      geminiMatches.sort((a, b) => Number(a[1].remaining_fraction) - Number(b[1].remaining_fraction));
-      return { key: geminiMatches[0][0], ...geminiMatches[0][1] };
-    }
-  } else if (modelLower.includes('claude') || modelLower.includes('gpt') || modelLower.includes('opus') || modelLower.includes('sonnet')) {
-    const nonGemini = entries.filter(([k]) => !k.toLowerCase().includes('gemini'));
-    if (nonGemini.length) {
-      nonGemini.sort((a, b) => Number(a[1].remaining_fraction) - Number(b[1].remaining_fraction));
-      return { key: nonGemini[0][0], ...nonGemini[0][1] };
+function classifyQuotaGroup(key = '') {
+  const k = String(key || '').trim();
+  if (/argon/i.test(k)) return 'argon';
+  if (/(?:^|[-_])3p(?:$|[-_])|claude|gpt|opus|sonnet|haiku|third[-_]?party/i.test(k)) return '3p';
+  if (/gemini/i.test(k)) return 'gemini';
+  return 'other';
+}
+
+function extractQuotaPrefix(key = '') {
+  return String(key || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[-_](?:5h|5[-_]?hour|five[-_]?hour|weekly|week|7d)$/i, '');
+}
+
+function pickLowestRemaining(items = []) {
+  if (!items.length) return null;
+  const sorted = [...items].sort((a, b) => a.remaining_fraction - b.remaining_fraction);
+  return sorted[0];
+}
+
+export function selectQuotaPools(quotaMap, modelId = '', { quotaBucket = '' } = {}) {
+  const empty = { fiveHour: null, weekly: null, primary: null };
+  if (!quotaMap || typeof quotaMap !== 'object') return empty;
+
+  const entries = Object.entries(quotaMap)
+    .filter(([, v]) => (
+      v &&
+      typeof v === 'object' &&
+      v.disabled !== true &&
+      v.remaining_fraction != null &&
+      v.remaining_fraction !== '' &&
+      Number.isFinite(Number(v.remaining_fraction))
+    ))
+    .map(([key, v]) => ({
+      key,
+      ...v,
+      remaining_fraction: Number(v.remaining_fraction),
+      window: classifyQuotaWindow(key, v),
+      group: classifyQuotaGroup(key),
+      prefix: extractQuotaPrefix(key)
+    }));
+
+  if (!entries.length) return empty;
+
+  const hintKey = String(quotaBucket || '').trim();
+  const hintEntry = hintKey
+    ? entries.find(e => e.key.toLowerCase() === hintKey.toLowerCase()) || null
+    : null;
+
+  let candidates = [];
+  if (hintEntry) {
+    if (hintEntry.group !== 'other') {
+      candidates = entries.filter(e => e.group === hintEntry.group);
+    } else if (hintEntry.prefix) {
+      candidates = entries.filter(e => e.prefix === hintEntry.prefix);
     }
   }
 
-  entries.sort((a, b) => Number(a[1].remaining_fraction) - Number(b[1].remaining_fraction));
-  return { key: entries[0][0], ...entries[0][1] };
+  if (!candidates.length) {
+    const modelLower = String(modelId || '').toLowerCase();
+    const is3p = /(?:^|[-_\s])3p(?:$|[-_\s])|claude|gpt|opus|sonnet|haiku/i.test(modelLower);
+    const isArgon = !is3p && /argon/i.test(modelLower);
+    const isGemini = !is3p && /gemini|neon|helium|carbon|hydrogen|argon|orchestrator/i.test(modelLower);
+
+    if (isArgon) {
+      candidates = entries.filter(e => e.group === 'argon');
+      if (!candidates.length) candidates = entries.filter(e => e.group === 'gemini');
+    } else if (is3p) {
+      candidates = entries.filter(e => e.group === '3p');
+      if (!candidates.length) candidates = entries.filter(e => e.group !== 'gemini' && e.group !== 'argon');
+    } else if (isGemini) {
+      candidates = entries.filter(e => e.group === 'gemini');
+    }
+  }
+
+  const scoped = candidates.length ? candidates : entries;
+  const fiveHour = pickLowestRemaining(scoped.filter(e => e.window === '5h'));
+  const weekly = pickLowestRemaining(scoped.filter(e => e.window === 'weekly'));
+  const other = pickLowestRemaining(scoped.filter(e => e.window === 'other'));
+  const primary = fiveHour || weekly || other || pickLowestRemaining(scoped);
+
+  return { fiveHour, weekly, primary };
+}
+
+export function selectPrimaryQuotaPool(quotaMap, modelId = '', { preferWindow = '5h', quotaBucket = '' } = {}) {
+  const pools = selectQuotaPools(quotaMap, modelId, { quotaBucket });
+  if (preferWindow === 'weekly') {
+    return pools.weekly || pools.fiveHour || pools.primary;
+  }
+  return pools.fiveHour || pools.weekly || pools.primary;
 }
 
 function resolveAccountLabel(email = '', planTier = '', paths = null) {
@@ -305,6 +388,17 @@ function extractContextMetrics(payload = {}, paths = null) {
   return { usedPercent: null, usedTokens: null, maxTokens: null, cacheHitPercent: null };
 }
 
+function measureTotalWidth(segments, sepWidth) {
+  let count = 0;
+  let total = 0;
+  for (const seg of segments) {
+    if (!seg) continue;
+    total += (count > 0 ? sepWidth : 0) + visibleLength(seg);
+    count += 1;
+  }
+  return total;
+}
+
 function joinFitting(segments, sep, maxWidth) {
   const out = [];
   const sepWidth = visibleLength(sep);
@@ -318,6 +412,31 @@ function joinFitting(segments, sep, maxWidth) {
     currentWidth = nextWidth;
   }
   return out.join(sep);
+}
+
+function formatQuotaPoolItem(pool, {
+  s,
+  now,
+  showLabel = true,
+  showSpark = true,
+  showReset = true,
+  tightReset = false
+}) {
+  if (!pool) return '';
+  const frac = Math.max(0, Math.min(1, Number(pool.remaining_fraction)));
+  const qPct = Math.round(frac * 100);
+  const sparkIdx = Math.min(SPARK_BLOCKS.length - 1, Math.floor(frac * SPARK_BLOCKS.length));
+  const spark = SPARK_BLOCKS[sparkIdx];
+  const qColor = qPct > 50 ? s.green : (qPct > 20 ? s.yellow : s.red);
+  const resetSec = Number.isFinite(Number(pool.reset_in_seconds))
+    ? Number(pool.reset_in_seconds)
+    : (pool.reset_time ? Math.max(0, (Date.parse(pool.reset_time) - now) / 1000) : 0);
+  const resetLabel = showReset ? formatResetCountdown(resetSec) : '';
+  const winLabel = pool.window === '5h' ? '5h' : (pool.window === 'weekly' ? '周' : '');
+  const prefix = showLabel && winLabel ? s.dim(`${winLabel} `) : '';
+  const body = qColor(showSpark ? `${spark} ${qPct}%` : `${qPct}%`);
+  const suffix = resetLabel ? s.dim(tightReset ? `(${resetLabel})` : ` (${resetLabel})`) : '';
+  return `${prefix}${body}${suffix}`;
 }
 
 export function renderStatusLine(payload = {}, {
@@ -334,12 +453,14 @@ export function renderStatusLine(payload = {}, {
   const warnPercent = slCfg.warnPercent ?? 70;
   const criticalPercent = slCfg.criticalPercent ?? 85;
   const compactStyle = slCfg.style === 'compact';
+  const quotaMode = parseQuotaMode(slCfg.quotaMode) || 'both';
   const terminalWidth = Number.isFinite(Number(payload?.terminal_width)) && Number(payload.terminal_width) > 20
     ? Math.floor(Number(payload.terminal_width))
     : 120;
   const maxWidth = Math.max(40, terminalWidth - 2);
   const s = createStyler(color);
   const sep = color ? `\x1b[90m │ \x1b[39m` : ' | ';
+  const sepWidth = visibleLength(sep);
 
   const ctx = extractContextMetrics(payload, paths);
   const sessionTotals = sessionTotalsOverride !== undefined
@@ -360,53 +481,6 @@ export function renderStatusLine(payload = {}, {
   const currency = settings.currency || 'USD';
   const fmtMoney = usd => formatCurrency(usd, currency, fxRates);
 
-  // 1. Context Graphical Progress Bar
-  const effectiveBarWidth = compactStyle || maxWidth < 80
-    ? Math.min(6, slCfg.barWidth ?? 10)
-    : (slCfg.barWidth ?? 10);
-  const pct = ctx.usedPercent;
-  const pctText = pct != null ? formatPercent(pct, maxWidth < 85 ? 0 : 1) : '--%';
-  const coloredPct = pct == null
-    ? s.dim(pctText)
-    : (pct >= criticalPercent ? s.bold(s.red(pctText)) : (pct >= warnPercent ? s.bold(s.yellow(pctText)) : s.green(pctText)));
-  const bar = renderGraphicalBar(pct ?? 0, {
-    width: effectiveBarWidth,
-    color,
-    warnPercent,
-    criticalPercent
-  });
-  const tokenDetail = !compactStyle && maxWidth >= 104 && ctx.usedTokens != null && ctx.maxTokens != null
-    ? s.dim(` (${formatTokens(ctx.usedTokens)}/${formatTokens(ctx.maxTokens)})`)
-    : '';
-  const compactAlert = pct != null && pct >= criticalPercent
-    ? ` ${s.bold(s.red('/compact'))}`
-    : '';
-  const ctxSegment = `${s.dim('CTX')} ${bar} ${coloredPct}${tokenDetail}${compactAlert}`;
-
-  // 2. Cumulative Session Total Tokens (resumes with conversation_id, resets on new session)
-  let sessionTokensSegment = '';
-  if (slCfg.showSessionTokens !== false) {
-    const totalTok = Number.isFinite(Number(sessionTotals?.totalTokens)) ? Number(sessionTotals.totalTokens) : 0;
-    const tokLabel = maxWidth >= 88 && !compactStyle ? '总耗 ' : 'Σ ';
-    sessionTokensSegment = `${s.dim(tokLabel)}${s.bold(s.cyan(formatTokens(totalTok)))}`;
-  }
-
-  // 3. Cache Hit Rate
-  let cacheSegment = '';
-  if (slCfg.showCache !== false) {
-    const hitPct = ctx.cacheHitPercent != null
-      ? ctx.cacheHitPercent
-      : (sessionTotals?.cacheHitPercent ?? todaySummary?.totals?.cacheHitPercent ?? null);
-    if (hitPct != null) {
-      const hitStr = formatPercent(hitPct, maxWidth < 85 ? 0 : 1);
-      const coloredHit = hitPct >= 80 ? s.green(hitStr) : (hitPct >= 50 ? s.yellow(hitStr) : s.red(hitStr));
-      const label = maxWidth >= 115 && !compactStyle ? '缓存 ' : '';
-      cacheSegment = `⚡ ${s.dim(label)}${coloredHit}`;
-    }
-  }
-
-  // 4. Cost (Session + Today + Cache Savings)
-  let costSegment = '';
   const payloadCostUsd = Number.isFinite(Number(payload?.cost?.total_usd)) && Number(payload.cost.total_usd) > 0
     ? Number(payload.cost.total_usd)
     : null;
@@ -422,54 +496,256 @@ export function renderStatusLine(payload = {}, {
     ? Number(todaySummary.totals.cacheSavingsUsd)
     : null;
 
-  if (sessionCostUsd != null || todayCostUsd != null) {
-    const parts = [];
-    if (sessionCostUsd != null) {
-      parts.push(maxWidth >= 112 && !compactStyle ? `会话 ${s.cyan(fmtMoney(sessionCostUsd))}` : s.cyan(fmtMoney(sessionCostUsd)));
+  const hitPct = slCfg.showCache !== false
+    ? (ctx.cacheHitPercent != null
+        ? ctx.cacheHitPercent
+        : (sessionTotals?.cacheHitPercent ?? todaySummary?.totals?.cacheHitPercent ?? null))
+    : null;
+
+  const quotaPools = slCfg.showQuota !== false && payload?.quota
+    ? selectQuotaPools(
+        payload.quota,
+        payload?.model?.id || payload?.model?.display_name || '',
+        { quotaBucket: payload?.model?.quota_bucket || '' }
+      )
+    : null;
+
+  const selectedQuotaList = [];
+  if (quotaPools) {
+    if (quotaMode === '5h') {
+      const target = quotaPools.fiveHour || quotaPools.primary;
+      if (target) selectedQuotaList.push(target);
+    } else if (quotaMode === 'weekly') {
+      const target = quotaPools.weekly || quotaPools.primary;
+      if (target) selectedQuotaList.push(target);
+    } else {
+      if (quotaPools.fiveHour) selectedQuotaList.push(quotaPools.fiveHour);
+      if (quotaPools.weekly) selectedQuotaList.push(quotaPools.weekly);
+      if (!selectedQuotaList.length && quotaPools.primary) selectedQuotaList.push(quotaPools.primary);
     }
-    if (todayCostUsd != null) {
-      const todayLabel = maxWidth >= 90 ? '今日 ' : '';
-      parts.push(`${s.dim(todayLabel)}${s.bold(fmtMoney(todayCostUsd))}`);
-    }
-    const savingsText = savingsUsd != null && maxWidth >= 132 && !compactStyle
-      ? s.dim(` (省 ${fmtMoney(savingsUsd)})`)
+  }
+
+  const baseBarWidth = slCfg.barWidth ?? 10;
+  const compactBarWidth = Math.min(6, baseBarWidth);
+
+  function buildSegmentsForProfile(profile) {
+    // 1. Context Graphical Progress Bar
+    const pct = ctx.usedPercent;
+    const pctText = pct != null ? formatPercent(pct, profile.pctDigits) : '--%';
+    const coloredPct = pct == null
+      ? s.dim(pctText)
+      : (pct >= criticalPercent ? s.bold(s.red(pctText)) : (pct >= warnPercent ? s.bold(s.yellow(pctText)) : s.green(pctText)));
+    const bar = renderGraphicalBar(pct ?? 0, {
+      width: profile.barWidth,
+      color,
+      warnPercent,
+      criticalPercent
+    });
+    const tokenDetail = profile.showTokenDetail && ctx.usedTokens != null && ctx.maxTokens != null
+      ? s.dim(` (${formatTokens(ctx.usedTokens)}/${formatTokens(ctx.maxTokens)})`)
       : '';
-    costSegment = `💰 ${parts.join(s.dim(' · '))}${savingsText}`;
-  }
+    const compactAlert = pct != null && pct >= criticalPercent
+      ? ` ${s.bold(s.red('/compact'))}`
+      : '';
+    const ctxSegment = `${s.dim('CTX')} ${bar} ${coloredPct}${tokenDetail}${compactAlert}`;
 
-  // 5. Quota Spark Block + Reset Countdown
-  let quotaSegment = '';
-  if (slCfg.showQuota !== false && payload?.quota) {
-    const pool = selectPrimaryQuotaPool(payload.quota, payload?.model?.id || payload?.model?.display_name || '');
-    if (pool) {
-      const frac = Math.max(0, Math.min(1, Number(pool.remaining_fraction)));
-      const qPct = Math.round(frac * 100);
-      const sparkIdx = Math.min(SPARK_BLOCKS.length - 1, Math.floor(frac * SPARK_BLOCKS.length));
-      const spark = SPARK_BLOCKS[sparkIdx];
-      const qColor = qPct > 50 ? s.green : (qPct > 20 ? s.yellow : s.red);
-      const resetSec = Number.isFinite(Number(pool.reset_in_seconds))
-        ? Number(pool.reset_in_seconds)
-        : (pool.reset_time ? Math.max(0, (Date.parse(pool.reset_time) - now) / 1000) : 0);
-      const resetLabel = formatResetCountdown(resetSec);
-      quotaSegment = `${qColor(`${spark} ${qPct}%`)}${resetLabel ? s.dim(` (${resetLabel})`) : ''}`;
+    // 2. Cumulative Session Total Tokens
+    let sessionTokensSegment = '';
+    if (slCfg.showSessionTokens !== false) {
+      const totalTok = Number.isFinite(Number(sessionTotals?.totalTokens)) ? Number(sessionTotals.totalTokens) : 0;
+      sessionTokensSegment = `${s.dim(profile.tokLabel)}${s.bold(s.cyan(formatTokens(totalTok)))}`;
     }
+
+    // 3. Cache Hit Rate
+    let cacheSegment = '';
+    if (hitPct != null) {
+      const hitStr = formatPercent(hitPct, profile.pctDigits);
+      const coloredHit = hitPct >= 80 ? s.green(hitStr) : (hitPct >= 50 ? s.yellow(hitStr) : s.red(hitStr));
+      cacheSegment = `⚡ ${s.dim(profile.cacheLabel)}${coloredHit}`;
+    }
+
+    // 4. Cost (Session + Today + Cache Savings)
+    let costSegment = '';
+    if (sessionCostUsd != null || todayCostUsd != null) {
+      const parts = [];
+      if (sessionCostUsd != null) {
+        parts.push(profile.sessionCostLabel ? `${profile.sessionCostLabel}${s.cyan(fmtMoney(sessionCostUsd))}` : s.cyan(fmtMoney(sessionCostUsd)));
+      }
+      if (todayCostUsd != null) {
+        parts.push(`${s.dim(profile.todayCostLabel)}${s.bold(fmtMoney(todayCostUsd))}`);
+      }
+      const savingsText = profile.showSavings && savingsUsd != null
+        ? s.dim(` (省 ${fmtMoney(savingsUsd)})`)
+        : '';
+      costSegment = `💰 ${parts.join(s.dim(' · '))}${savingsText}`;
+    }
+
+    // 5. Quota (5h + Weekly or Single Mode)
+    let quotaSegment = '';
+    if (selectedQuotaList.length) {
+      const renderedPools = selectedQuotaList
+        .map(pool => formatQuotaPoolItem(pool, {
+          s,
+          now,
+          showLabel: true,
+          showSpark: profile.quotaSpark,
+          showReset: profile.quotaReset,
+          tightReset: profile.quotaTightReset
+        }))
+        .filter(Boolean);
+      quotaSegment = renderedPools.join(s.dim(' · '));
+    }
+
+    // 6. Account Alias / Plan Tier
+    let accountSegment = '';
+    if (slCfg.showAccount !== false && payload?.email) {
+      const label = resolveAccountLabel(payload.email, profile.showPlanTier ? payload.plan_tier : '', paths);
+      if (label) accountSegment = s.dim(`👤 ${label}`);
+    }
+
+    return [
+      ctxSegment,
+      sessionTokensSegment,
+      cacheSegment,
+      costSegment,
+      quotaSegment,
+      accountSegment
+    ];
   }
 
-  // 6. Account Alias / Plan Tier
-  let accountSegment = '';
-  if (slCfg.showAccount !== false && payload?.email) {
-    const label = resolveAccountLabel(payload.email, maxWidth >= 116 ? payload.plan_tier : '', paths);
-    if (label) accountSegment = s.dim(`👤 ${label}`);
+  const fullProfiles = [
+    {
+      barWidth: baseBarWidth,
+      pctDigits: 1,
+      showTokenDetail: true,
+      tokLabel: '总耗 ',
+      cacheLabel: '缓存 ',
+      sessionCostLabel: '会话 ',
+      todayCostLabel: '今日 ',
+      showSavings: true,
+      quotaSpark: true,
+      quotaReset: true,
+      quotaTightReset: false,
+      showPlanTier: true
+    },
+    {
+      barWidth: baseBarWidth,
+      pctDigits: 1,
+      showTokenDetail: true,
+      tokLabel: '总耗 ',
+      cacheLabel: '缓存 ',
+      sessionCostLabel: '会话 ',
+      todayCostLabel: '今日 ',
+      showSavings: false,
+      quotaSpark: true,
+      quotaReset: true,
+      quotaTightReset: false,
+      showPlanTier: true
+    },
+    {
+      barWidth: baseBarWidth,
+      pctDigits: 1,
+      showTokenDetail: true,
+      tokLabel: '总耗 ',
+      cacheLabel: '',
+      sessionCostLabel: '',
+      todayCostLabel: '今日 ',
+      showSavings: false,
+      quotaSpark: true,
+      quotaReset: true,
+      quotaTightReset: false,
+      showPlanTier: true
+    },
+    {
+      barWidth: baseBarWidth,
+      pctDigits: 1,
+      showTokenDetail: false,
+      tokLabel: '总耗 ',
+      cacheLabel: '',
+      sessionCostLabel: '',
+      todayCostLabel: '今日 ',
+      showSavings: false,
+      quotaSpark: true,
+      quotaReset: true,
+      quotaTightReset: false,
+      showPlanTier: true
+    },
+    {
+      barWidth: baseBarWidth,
+      pctDigits: 1,
+      showTokenDetail: false,
+      tokLabel: '总耗 ',
+      cacheLabel: '',
+      sessionCostLabel: '',
+      todayCostLabel: '今日 ',
+      showSavings: false,
+      quotaSpark: true,
+      quotaReset: true,
+      quotaTightReset: true,
+      showPlanTier: false
+    }
+  ];
+
+  const compactProfiles = [
+    {
+      barWidth: compactBarWidth,
+      pctDigits: maxWidth < 85 ? 0 : 1,
+      showTokenDetail: false,
+      tokLabel: 'Σ ',
+      cacheLabel: '',
+      sessionCostLabel: '',
+      todayCostLabel: maxWidth >= 90 ? '今日 ' : '',
+      showSavings: false,
+      quotaSpark: true,
+      quotaReset: true,
+      quotaTightReset: true,
+      showPlanTier: maxWidth >= 110
+    },
+    {
+      barWidth: compactBarWidth,
+      pctDigits: maxWidth < 85 ? 0 : 1,
+      showTokenDetail: false,
+      tokLabel: 'Σ ',
+      cacheLabel: '',
+      sessionCostLabel: '',
+      todayCostLabel: '',
+      showSavings: false,
+      quotaSpark: false,
+      quotaReset: true,
+      quotaTightReset: true,
+      showPlanTier: false
+    },
+    {
+      barWidth: compactBarWidth,
+      pctDigits: 0,
+      showTokenDetail: false,
+      tokLabel: 'Σ ',
+      cacheLabel: '',
+      sessionCostLabel: '',
+      todayCostLabel: '',
+      showSavings: false,
+      quotaSpark: false,
+      quotaReset: false,
+      quotaTightReset: true,
+      showPlanTier: false
+    }
+  ];
+
+  const candidateProfiles = (compactStyle || maxWidth < 80)
+    ? compactProfiles
+    : [...fullProfiles, ...compactProfiles];
+
+  let chosenSegments = null;
+  for (const profile of candidateProfiles) {
+    const segs = buildSegmentsForProfile(profile);
+    if (measureTotalWidth(segs, sepWidth) <= maxWidth) {
+      chosenSegments = segs;
+      break;
+    }
+    chosenSegments = segs;
   }
 
-  return joinFitting([
-    ctxSegment,
-    sessionTokensSegment,
-    cacheSegment,
-    costSegment,
-    quotaSegment,
-    accountSegment
-  ], sep, maxWidth);
+  return joinFitting(chosenSegments, sep, maxWidth);
 }
 
 export function getStatusLineStatus({ paths = resolveCliPaths() } = {}) {
@@ -497,6 +773,7 @@ export function enableStatusLine({
   barWidth,
   warnPercent,
   criticalPercent,
+  quotaMode,
   showTodayCost,
   showSessionTokens,
   showCache,
@@ -510,6 +787,13 @@ export function enableStatusLine({
   if (barWidth != null) patch.barWidth = Number(barWidth);
   if (warnPercent != null) patch.warnPercent = Number(warnPercent);
   if (criticalPercent != null) patch.criticalPercent = Number(criticalPercent);
+  if (quotaMode !== undefined) {
+    const parsedQuotaMode = parseQuotaMode(quotaMode);
+    if (!parsedQuotaMode) {
+      throw new Error(`不支持的配额显示模式 "${quotaMode}"，可选：both, 5h, weekly`);
+    }
+    patch.quotaMode = parsedQuotaMode;
+  }
   if (showTodayCost !== undefined) patch.showTodayCost = Boolean(showTodayCost);
   if (showSessionTokens !== undefined) patch.showSessionTokens = Boolean(showSessionTokens);
   if (showCache !== undefined) patch.showCache = Boolean(showCache);
@@ -607,6 +891,10 @@ export function buildPreviewPayload({ paths = resolveCliPaths(), width = 120 } =
       total_usd: report?.costUsd ?? 0.42
     },
     quota: {
+      'gemini-5h': {
+        remaining_fraction: 0.76,
+        reset_in_seconds: 3 * 3600
+      },
       'gemini-weekly': {
         remaining_fraction: 0.88,
         reset_in_seconds: 5 * 86400
